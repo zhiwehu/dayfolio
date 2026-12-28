@@ -824,3 +824,823 @@ input[type="checkbox"] {
     padding-top: 26px;
   }
 }
+/* The facing pages */
+body {
+  --ink: #193f3b;
+  --red: #bf5032;
+  --line: #d9d7c9;
+  --green: #23564c;
+  color: var(--ink);
+  background-color: #f5f1e6;
+  background-image: radial-gradient(#8e82651c 0.65px, transparent 0.85px);
+  background-size: 4px 4px;
+}
+header {
+  background: transparent;
+  border: 0;
+}
+.bar {
+  border-bottom: 2px solid var(--ink);
+  height: 74px;
+}
+.brand {
+  font-size: 33px;
+  letter-spacing: -1.9px;
+  color: var(--ink);
+  font-style: italic;
+}
+.brand img {
+  transform: rotate(-7deg);
+  width: 34px;
+}
+nav button.active:after {
+  height: 5px;
+  bottom: 11px;
+  transform: rotate(-3deg);
+  background: #dc7344;
+  clip-path: polygon(0 33%, 90% 0, 100% 66%, 5% 95%);
+}
+.sync {
+  font-size: 13px;
+  letter-spacing: 0.04em;
+}
+.sync b {
+  width: 8px;
+  height: 8px;
+  background: #b66b37;
+  border-radius: 50%;
+}
+.sync .on {
+  background: #327558;
+}
+main.wrap {
+  padding-top: 0;
+}
+main.wrap > h1,
+main.wrap > .mast {
+  margin-top: 38px;
+}
+.datebar,
+.week,
+.issue,
+.dateprint,
+.printline,
+.moment {
+  display: flex;
+  align-items: center;
+}
+.datebar {
+  justify-content: space-between;
+  flex-direction: row-reverse;
+  padding: 14px 0;
+  border-bottom: 1px solid #b7bdac;
+}
+.week {
+  gap: 12px;
+}
+.week button {
+  position: relative;
+  font: italic 22px Georgia;
+  gap: 8px;
+  padding: 0 13px;
+  border-radius: 0;
+}
+.week small {
+  font:
+    13px "Songti SC",
+    serif;
+}
+.week .chosen {
+  background: #244e46;
+  color: #fffdf1;
+  border-radius: 50% 44% 47% 39%;
+  transform: rotate(-4deg);
+}
+.chosen small {
+  color: inherit;
+}
+.inked:after {
+  content: "";
+  position: absolute;
+  bottom: 3px;
+  width: 4px;
+  height: 4px;
+  background: #d87b48;
+  border-radius: 100%;
+}
+.chosen:after {
+  background: #f1c485;
+}
+.controls .pill {
+  border: 1px solid #bcc3b5;
+  background: transparent;
+  border-radius: 4px;
+}
+.spread {
+  display: grid;
+  grid-template-columns: 32% minmax(0, 1fr);
+  gap: 5%;
+  margin: 40px 0 48px;
+  align-items: center;
+}
+.opening {
+  min-width: 0;
+}
+.issue,
+.printline {
+  justify-content: space-between;
+  font:
+    600 12px/1.4 "SFMono-Regular",
+    monospace;
+  letter-spacing: 0.14em;
+}
+.issue {
+  border-bottom: 1px solid var(--ink);
+  padding: 0 0 7px;
+}
+.issue span + span {
+  color: var(--red);
+  font-size: 20px;
+}
+.dateprint {
+  gap: 18px;
+  margin: 14px 0 23px;
+}
+.dateprint strong {
+  font: italic 112px/0.95 Georgia;
+  letter-spacing: -0.09em;
+  margin-left: -5px;
+}
+.dateprint div {
+  font:
+    600 16px/1.9 Georgia,
+    "Songti SC",
+    serif;
+  letter-spacing: 0.1em;
+  margin: 14px 0 0 5px;
+}
+.dateprint .seal {
+  width: 80px;
+  stroke: var(--red);
+  stroke-width: 1.6;
+  transform: rotate(13deg);
+  fill: none;
+  margin-left: auto;
+}
+.seal text {
+  stroke: none;
+  font: 8px Georgia;
+  letter-spacing: 1px;
+  fill: var(--red);
+}
+.opening h1 {
+  font:
+    700 clamp(32px, 3vw, 45px)/1.32 "Songti SC",
+    "STSong",
+    serif;
+  letter-spacing: 0.045em;
+  text-wrap: balance;
+}
+.underline {
+  width: 55%;
+  color: #d99548;
+  height: 15px;
+  display: block;
+  margin-top: 3px;
+}
+.opening p {
+  font-size: 16px;
+  line-height: 1.9;
+  color: #485d53;
+  margin: 17px 0 24px;
+  white-space: pre-wrap;
+  max-height: 12em;
+  overflow: auto;
+}
+.chapters button {
+  width: 100%;
+  justify-content: start;
+  border-top: 1px dashed #bfc1b2;
+  min-height: 43px;
+  border-radius: 0;
+  text-align: left;
+  padding: 6px 1px;
+  gap: 17px;
+}
+.chapters em {
+  font: italic 18px Georgia;
+  color: var(--red);
+}
+.chapters small {
+  margin-left: auto;
+  flex: none;
+  font:
+    14px Georgia,
+    serif;
+}
+.chapters button[aria-pressed="true"],
+.lit {
+  background: #ede1bf;
+}
+.plate {
+  position: relative;
+  min-width: 0;
+}
+.print {
+  background: #fffef8;
+  padding: 14px 14px 0;
+  transform: rotate(1deg);
+  box-shadow:
+    0 2px 3px #614c3721,
+    0 15px 24px #4437211a,
+    0 0 0 1px #46310c10;
+  position: relative;
+}
+.print:before,
+.photos button:before {
+  content: "";
+  background: repeating-linear-gradient(
+    90deg,
+    #d6b879aa 0 5px,
+    #d6b8798a 5px 8px
+  );
+  position: absolute;
+  width: 22%;
+  height: 34px;
+  left: 39%;
+  top: -14px;
+  transform: rotate(-5deg);
+  z-index: 1;
+  pointer-events: none;
+  clip-path: polygon(
+    0 0,
+    100% 0,
+    99% 15%,
+    100% 32%,
+    99% 50%,
+    100% 71%,
+    99% 90%,
+    100% 100%,
+    0 100%,
+    1% 84%,
+    0 71%,
+    1% 55%,
+    0 31%,
+    1% 19%
+  );
+}
+.print .art {
+  border-radius: 0;
+  width: 100%;
+  position: relative;
+}
+.print .art svg {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  box-sizing: content-box;
+  background: #fffef5dd;
+  padding: 10px;
+  border-radius: 50%;
+}
+.printline {
+  height: 48px;
+  color: #405a50;
+  font-weight: 400;
+  font-size: 12px;
+}
+.printline span:nth-child(2) {
+  font: italic 18px Georgia;
+}
+.printline span:last-child {
+  color: var(--red);
+}
+.landscape svg {
+  display: block;
+  width: 100%;
+}
+.caption {
+  margin: 18px 0 0;
+  padding: 8px 12px;
+  border-left: 3px solid #d27549;
+  overflow-wrap: anywhere;
+}
+.health {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  border-block: 1px solid #a1ac9c;
+  padding: 16px 0 20px;
+  column-gap: 16px;
+}
+.health > .between {
+  grid-column: 1/-1;
+}
+.health details,
+.health details + details {
+  border: 0;
+  border-top: 1px dashed #c8cabf;
+  min-width: 0;
+}
+.health summary {
+  gap: 7px;
+  min-height: 60px;
+}
+.health strong {
+  font-size: 15px;
+}
+.health summary > small,
+.health .stages,
+.health progress {
+  display: none;
+}
+.health i,
+.moment i {
+  background: none;
+  width: 28px;
+}
+.health details[open] {
+  background: #fffdf4;
+  padding: 0 10px;
+  box-shadow: 0 3px 12px #263a350c;
+}
+.health details[open] summary {
+  flex-wrap: wrap;
+}
+.health details[open] .stages,
+.health details[open] progress {
+  display: flex;
+  width: 90%;
+}
+.columns {
+  display: grid;
+  grid-template-columns: 1.2fr 1fr;
+  gap: 8%;
+  align-items: start;
+  margin: 46px 0;
+}
+.notepaper {
+  position: sticky;
+  top: 40px;
+  transform: rotate(-1.5deg);
+  background:
+    repeating-linear-gradient(transparent 0 31px, #bfb38e45 31px 32px), #f5e9c8;
+  line-height: 32px;
+  padding: 32px;
+  box-shadow: 1px 6px 14px #6a603019;
+}
+.notepaper:before {
+  content: "";
+  position: absolute;
+  right: 30px;
+  top: -8px;
+  width: 26px;
+  height: 60px;
+  background: var(--red);
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 80%, 0 100%);
+}
+.notepaper p {
+  margin: 16px 0;
+}
+.moments h4 {
+  color: var(--red);
+  margin: 24px 0 5px;
+  font:
+    600 16px "Songti SC",
+    serif;
+}
+.moment {
+  border-top: 1px dashed #cccbbb;
+  padding: 12px 0;
+  gap: 16px;
+  overflow-wrap: anywhere;
+}
+.moment small {
+  display: block;
+  margin-top: 4px;
+  font-size: 13px;
+}
+.moment time {
+  width: 48px;
+  flex: none;
+  font: italic 17px Georgia;
+}
+.album {
+  margin: 32px 0;
+}
+.photos {
+  gap: 24px;
+  margin: 26px 0;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.photos button {
+  background: #fffef7;
+  padding: 9px;
+  border-radius: 1px;
+  box-shadow: 0 3px 10px #362e131f;
+  position: relative;
+  transform: rotate(-2deg);
+}
+.photos button:nth-child(even) {
+  transform: rotate(2deg);
+}
+.photos button:before {
+  height: 18px;
+  top: -7px;
+  width: 35%;
+  left: 32%;
+}
+.photos button img {
+  border-radius: 0;
+}
+.photos button:hover {
+  transform: scale(1.04);
+}
+.charts .paper {
+  border-radius: 2px;
+  border-color: #d7d4c3;
+  box-shadow: 0 3px 8px #52352108;
+}
+.charts article h2 {
+  font-size: 25px;
+}
+.login .paper {
+  border-radius: 3px;
+  box-shadow: 0 20px 60px #5344271a;
+  transform: rotate(-1deg);
+}
+@media (max-width: 1040px) {
+  .week {
+    gap: 3px;
+  }
+  .week button {
+    padding: 0 8px;
+  }
+  .spread {
+    grid-template-columns: 36% minmax(0, 1fr);
+    gap: 4%;
+  }
+  .dateprint strong {
+    font-size: 84px;
+  }
+  .dateprint .seal {
+    width: 62px;
+  }
+  .health {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .dateprint div {
+    font-size: 14px;
+  }
+}
+@media (max-width: 810px) {
+  .datebar {
+    flex-direction: column;
+    gap: 6px;
+  }
+  .week {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .spread {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+    margin: 24px 0;
+  }
+  .opening {
+    display: contents;
+  }
+  .opening > * {
+    width: 100%;
+  }
+  .issue {
+    order: 0;
+  }
+  .dateprint {
+    order: 1;
+    margin: 10px 0 12px;
+  }
+  .opening h1 {
+    order: 2;
+    font-size: 31px;
+    text-wrap: pretty;
+  }
+  .opening .underline {
+    order: 3;
+    width: 48%;
+    margin-right: auto;
+  }
+  .plate {
+    order: 4;
+    width: 98%;
+    margin: 22px auto 12px;
+  }
+  .opening p {
+    order: 5;
+    margin: 12px 0;
+  }
+  .chapters,
+  .opening > .green {
+    order: 6;
+  }
+  .print {
+    padding: 8px 8px 0;
+  }
+  .print:before {
+    height: 21px;
+    top: -9px;
+  }
+  .printline {
+    font-size: 10px;
+    letter-spacing: 0.07em;
+    height: 35px;
+  }
+  .printline span:nth-child(2) {
+    font-size: 14px;
+  }
+  .dateprint strong {
+    font-size: 76px;
+  }
+  .columns {
+    display: flex;
+    flex-direction: column;
+    gap: 36px;
+  }
+  .columns > * {
+    width: 100%;
+  }
+  .health {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 8px;
+  }
+  .health summary {
+    display: grid;
+    grid-template-columns: 25px 1fr 14px;
+    gap: 0;
+    padding: 4px;
+  }
+  .health summary strong {
+    grid-column: 1/4;
+    font-size: 16px;
+  }
+  .health summary > svg {
+    grid-column: 3;
+    grid-row: 1;
+  }
+  .health summary > span {
+    font-size: 14px;
+  }
+  .moment {
+    gap: 8px;
+  }
+  .notepaper {
+    position: relative;
+    top: 0;
+    padding: 20px;
+  }
+  .photos {
+    gap: 12px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .sync {
+    font-size: 12px;
+    gap: 6px;
+  }
+  .bar {
+    height: 60px;
+  }
+  .brand {
+    font-size: 26px;
+  }
+  .brand img {
+    width: 29px;
+  }
+  .week button {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    min-width: 0;
+    flex: 1;
+    padding: 0 0 5px;
+    font-size: 19px;
+  }
+  .week small {
+    font-size: 11px;
+  }
+  .week .chosen {
+    border-radius: 5px;
+  }
+  .datebar {
+    padding: 8px 0;
+  }
+  .controls {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .controls .pill {
+    border: none;
+    padding: 0;
+  }
+  .controls > button:last-child {
+    margin-left: 0;
+  }
+  nav .active:after {
+    top: 0;
+    bottom: auto;
+  }
+  .issue {
+    font-size: 10px;
+  }
+  .issue span + span {
+    font-size: 14px;
+  }
+  .print .art svg {
+    padding: 6px;
+    width: 16px;
+    height: 16px;
+  }
+  .chapters small {
+    max-width: 33%;
+  }
+  .chapters button {
+    min-height: 44px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .folio {
+    animation: turn 0.3s ease-out;
+  }
+}
+body {
+  background-image: radial-gradient(#8e826511 0.6px, transparent 0.8px);
+}
+.print .art img {
+  display: block;
+  max-height: 68vh;
+  object-fit: contain;
+}
+.photos button img {
+  height: clamp(96px, 14vw, 182px);
+  width: 100%;
+  aspect-ratio: auto;
+  object-fit: cover;
+}
+.photos button img.evidence {
+  object-position: center 10%;
+  background: #f1eee6;
+}
+.photos button strong {
+  font-size: 15px;
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.viewer {
+  overscroll-behavior: contain;
+}
+.goalbook {
+  display: grid;
+  grid-template-columns: 2fr 3fr;
+  gap: 7%;
+  margin: 24px 0 56px;
+  align-items: start;
+}
+.goalindex {
+  padding-top: 14px;
+}
+.goalindex button {
+  width: 100%;
+  min-height: 66px;
+  gap: 14px;
+  border-bottom: 1px dashed #b5b8a9;
+  border-radius: 0;
+}
+.goalindex button small {
+  margin-left: auto;
+}
+.goalindex button[aria-pressed="true"] {
+  color: var(--red);
+  background: #eadcbf69;
+}
+.goalindex button[aria-pressed="false"] svg:last-child {
+  opacity: 0;
+}
+.plan {
+  background: #fffdf7;
+  box-shadow: 0 6px 20px #2931270f;
+  border: 1px solid #dcdacb;
+  padding: 30px 38px;
+  position: relative;
+  gap: 18px;
+}
+.plan:after {
+  content: "";
+  position: absolute;
+  width: 28px;
+  height: 56px;
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 78%, 0 100%);
+  background: var(--red);
+  right: 30px;
+  top: -5px;
+}
+.plan .amount {
+  display: flex;
+  align-items: baseline;
+  gap: 14px;
+  font:
+    italic 25px Georgia,
+    serif;
+  border-bottom: 1px solid #a0ac9c;
+}
+.amount input {
+  width: 65%;
+  font: italic 58px Georgia;
+  background: transparent;
+  border: none;
+  padding: 0 0 4px;
+}
+.plan label {
+  font-size: 15px;
+}
+.plan input[type="date"] {
+  margin-top: 6px;
+}
+.durations,
+.dates {
+  display: flex;
+  gap: 8px;
+  align-items: end;
+}
+.durations button {
+  flex: 1;
+  border-radius: 6px;
+  font-size: 15px;
+  white-space: nowrap;
+  padding: 0 4px;
+}
+.durations {
+  background: #f0eee5;
+  padding: 4px;
+  border-radius: 9px;
+}
+.durations button[aria-pressed="true"] {
+  background: var(--green);
+  color: white;
+}
+.dates label {
+  flex: 1;
+  min-width: 0;
+}
+.plan summary {
+  border-top: 1px dashed #9fae9b;
+}
+.plan .green {
+  border-radius: 7px;
+}
+@media (max-width: 810px) {
+  .goalbook {
+    display: block;
+  }
+  .goalindex {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    margin-bottom: 24px;
+  }
+  .goalindex .issue {
+    grid-column: 1/-1;
+  }
+  .goalindex button {
+    flex-direction: column;
+    gap: 2px;
+    padding: 10px 0;
+  }
+  .goalindex button small {
+    margin: 0;
+    font-size: 12px;
+  }
+  .goalindex button svg:last-child {
+    display: none;
+  }
+  .plan {
+    padding: 20px 14px;
+  }
+  .durations {
+    gap: 1px;
+  }
+  .durations button {
+    font-size: 13px;
+  }
+  .amount input {
+    font-size: 46px;
+  }
+  .dates {
+    flex-wrap: wrap;
+  }
+  .dates label {
+    min-width: 130px;
+  }
+  .print .art img {
+    max-height: 50vh;
+  }
+}

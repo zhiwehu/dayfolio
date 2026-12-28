@@ -157,6 +157,30 @@ async function handle(r: NextRequest) {
         out.cookies.delete(cookieName);
         return out;
       }
+      if (token && !get) token.last_used_at = now;
+      const sync = (d: string) => {
+        const events = (b.days[d]?.events || []).filter(
+          (e: any) => e.actor && e.actor !== "owner",
+        );
+        const pending = b.media.filter(
+          (m) =>
+            m.journal_date === d &&
+            !m.ready &&
+            !m.alias &&
+            m.expires < now &&
+            !b.media.some(
+              (x) => x.ready && x.sha256 === m.sha256 && x.dates.includes(d),
+            ),
+        ).length;
+        return {
+          count: events.length,
+          pending,
+          lastReceived: events
+            .map((e) => e.received_at)
+            .sort()
+            .at(-1),
+        };
+      };
       const dates = Object.keys(b.days)
         .filter((d) => {
           const a = b.days[d];
@@ -185,7 +209,7 @@ async function handle(r: NextRequest) {
       const goals = (d: string) =>
         Object.fromEntries(
           b.goals
-            .filter((g) => g.date <= d)
+            .filter((g) => g.date <= d && (!g.until || d <= g.until))
             .sort((a, c) => a.date.localeCompare(c.date))
             .map((g) => [g.kind, g.value]),
         );
@@ -193,6 +217,11 @@ async function handle(r: NextRequest) {
         allow();
         return json({
           local,
+          receipts: dates
+            .map((date) => ({ date, ...sync(date) }))
+            .filter((x) => x.count || x.pending)
+            .slice(-5)
+            .reverse(),
           tokens: b.tokens.map(({ hash, ...t }) => t),
           characters: b.characters,
           goals: b.goals,
@@ -229,19 +258,32 @@ async function handle(r: NextRequest) {
       }
       if (post && path === "goals") {
         allow();
-        b.goals.push(
-          z
-            .strictObject({
-              date,
-              kind: z.enum(["water", "weight"]),
-              value: z.number().positive(),
-            })
-            .parse(input),
-        );
+        const goal = z
+          .strictObject({
+            date,
+            until: date.optional(),
+            kind: z.enum([
+              "water",
+              "weight",
+              "sleep",
+              "reading",
+              "walking",
+              "meditation",
+            ]),
+            value: z.number().positive(),
+          })
+          .parse(input);
+        if (
+          goal.until &&
+          (goal.until < goal.date ||
+            Date.parse(goal.until) - Date.parse(goal.date) > 3649 * 86400000)
+        )
+          fail(400, "range");
+        b.goals.push(goal);
         return json({ ok: true });
       }
       if (post && path === "characters") {
-        allow();
+        allow("journal:write");
         const data = z
           .strictObject({
             name: z.string().min(1).max(60),
@@ -251,6 +293,7 @@ async function handle(r: NextRequest) {
           })
           .parse(input);
         if (
+          (token && (data.consent || data.reference_media_ids.length)) ||
           data.reference_media_ids.some(
             (mid) =>
               !b.media.some(
@@ -266,6 +309,14 @@ async function handle(r: NextRequest) {
         };
         b.characters.push(c);
         return json(c);
+      }
+      if (post && p === "characters" && op === "approve") {
+        allow();
+        const c = b.characters.find((x) => x.version === id);
+        if (!c) fail(404, "missing");
+        c.consent = true;
+        c.approved_at = now;
+        return json({ ok: true });
       }
       if (method === "DELETE" && p === "characters") {
         allow();
@@ -440,6 +491,13 @@ async function handle(r: NextRequest) {
           return json({
             ...a,
             dates,
+            sync: sync(id),
+            agentActive: b.tokens.some(
+              (t) =>
+                !t.revoked &&
+                t.expires > now &&
+                t.scopes.includes("journal:write"),
+            ),
             goals: goals(id),
             media: b.media
               .filter(
@@ -473,7 +531,7 @@ async function handle(r: NextRequest) {
             const c = z
               .strictObject({
                 media_id: z.uuid(),
-                character_version: z.uuid(),
+                character_version: z.uuid().nullable(),
                 source_revision: rev,
                 generation_source: text.min(1),
                 style: text,
@@ -490,9 +548,11 @@ async function handle(r: NextRequest) {
               })
               .parse(input);
             if (
-              !b.characters.some(
-                (x) => x.version === c.character_version && x.consent,
-              ) ||
+              (c.character_version === null
+                ? !!token || c.style !== "存档插画"
+                : !b.characters.some(
+                    (x) => x.version === c.character_version && x.consent,
+                  )) ||
               !b.media.some(
                 (m) =>
                   m.id === c.media_id &&
@@ -524,14 +584,37 @@ async function handle(r: NextRequest) {
         }
       }
       if (path === "periods" && post) {
-        allow();
+        allow("journal:write");
         const data = z
           .strictObject({ from: date, to: date, content: text })
           .parse(input);
+        if (
+          data.from > data.to ||
+          Date.parse(data.to) - Date.parse(data.from) > 30 * 86400000
+        )
+          fail(400, "range");
+        if (
+          token &&
+          !dates.some(
+            (d) =>
+              d >= data.from &&
+              d <= data.to &&
+              b.days[d].events.some((e: any) => e.actor === actor),
+          )
+        )
+          fail(403, "date");
+        if (
+          token &&
+          b.periods.some(
+            (x) =>
+              x.from === data.from && x.to === data.to && x.actor !== actor,
+          )
+        )
+          fail(403, "actor");
         b.periods = b.periods.filter(
           (x) => x.from !== data.from || x.to !== data.to,
         );
-        b.periods.push(data);
+        b.periods.push({ ...data, actor });
         return json(data);
       }
       if (get && (path === "trends" || path === "export")) {

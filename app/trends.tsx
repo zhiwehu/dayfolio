@@ -235,31 +235,9 @@ export default function Trends({ day }: { day: (d: string) => void }) {
                 <p>未记录</p>
               )}
             </article>
-            <form
-              key={data.from + data.to}
-              className="paper"
-              onSubmit={async (e) => {
-                e.preventDefault();
-                await api("periods", {
-                  from: data.from,
-                  to: data.to,
-                  content: new FormData(e.currentTarget).get("content"),
-                });
-                tick(refresh + 1);
-              }}
-            >
+            <article className="paper">
               <h2>区间回顾</h2>
-              <textarea
-                required
-                name="content"
-                placeholder="写下这一周或这个月的感想"
-                defaultValue={
-                  data.periods.find(
-                    (x: any) => x.from === data.from && x.to === data.to,
-                  )?.content
-                }
-              />
-              <button className="green">保存回顾</button>
+              {!data.periods.length && <p>暂未收到区间回顾</p>}{" "}
               {data.periods.map((x: any) => (
                 <p key={x.from + x.to}>
                   {x.from} — {x.to}
@@ -267,7 +245,7 @@ export default function Trends({ day }: { day: (d: string) => void }) {
                   {x.content}
                 </p>
               ))}
-            </form>
+            </article>
           </div>
         </>
       )}

@@ -1,0 +1,282 @@
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import { z } from "zod";
+import { createHash } from "node:crypto";
+import { setTimeout as wait } from "node:timers/promises";
+import { realpath, stat, readFile } from "node:fs/promises";
+import { resolve, basename, sep } from "node:path";
+const env = process.env,
+  base = new URL(env.DAYFOLIO_URL || "http://127.0.0.1:3000").origin;
+if (
+  !env.DAYFOLIO_TOKEN ||
+  !(/^http:\/\/127\.0\.0\.1:\d+$/.test(base) || base.startsWith("https://"))
+)
+  throw Error("Dayfolio requires a scoped token and HTTPS or loopback.");
+const server = new McpServer({ name: "dayfolio", version: "1.0.0" });
+const id = z.uuid(),
+  date = z.iso.date(),
+  time = z.iso.datetime({ offset: true }),
+  digest = (b) => createHash("sha256").update(b).digest("hex");
+class Failure extends Error {}
+async function request(path, data, method = data ? "POST" : "GET", key) {
+  for (let i = 0; i < 4; i++) {
+    const r = await fetch(base + "/api/v1/" + path, {
+      method,
+      redirect: "error",
+      signal: AbortSignal.timeout(30000),
+      headers: {
+        Authorization: "Bearer " + env.DAYFOLIO_TOKEN,
+        "Content-Type": "application/json",
+        ...(key ? { "Idempotency-Key": key } : {}),
+      },
+      body: JSON.stringify(data),
+    }).catch(() => null);
+    if (r?.ok) return r.json();
+    if (r && r.status < 500 && r.status !== 429) {
+      const err = (await r.json().catch(() => null))?.error;
+      throw new Failure(
+        JSON.stringify({
+          status: r.status,
+          code: err?.code,
+          request_id: err?.request_id,
+        }),
+      );
+    }
+    if (method === "PATCH") break;
+    if (i < 3) await wait(500 * 2 ** i + Math.floor(Math.random() * 300));
+  }
+  throw new Failure("待重试。先读回核对，重发时保留原始消息 ID 和请求内容。");
+}
+function register(name, description, inputSchema, fn) {
+  server.registerTool(name, { description, inputSchema }, async (args) => {
+    try {
+      return {
+        content: [{ type: "text", text: JSON.stringify(await fn(args)) }],
+      };
+    } catch (e) {
+      return {
+        isError: true,
+        content: [
+          {
+            type: "text",
+            text:
+              e instanceof Failure
+                ? e.message
+                : "操作未确认，请核对权限与文件后重试。",
+          },
+        ],
+      };
+    }
+  });
+}
+const accuracy = z.enum(["measured", "reported", "estimated"]);
+const payload = z.strictObject({
+  volume_ml: z.number().positive().optional(),
+  kg: z.number().positive().optional(),
+  morning: z.boolean().optional(),
+  duration_s: z.number().int().positive().optional(),
+  action: z.string().optional(),
+  distance_m: z.number().optional(),
+  reps: z.number().optional(),
+  sets: z.number().optional(),
+  meal: z.enum(["早餐", "午餐", "晚餐", "加餐"]).optional(),
+  stages: z
+    .array(
+      z.object({
+        stage: z.enum(["deep", "light", "rem", "awake"]),
+        duration_s: z.number(),
+      }),
+    )
+    .optional(),
+});
+register(
+  "record_message",
+  "用户在对话中报告已经发生的事实时自动调用。不要记录计划、假设或重复回顾。输入稳定消息标识、上海日期、必要原话与各条结构化事实。未知时间填 null，饮水只写本次增量，生活和感受用空 payload。成功后核对回执。",
+  {
+    message_id: z.string().min(1).max(150),
+    journal_date: date,
+    received_at: time.optional(),
+    events: z
+      .array(
+        z.object({
+          kind: z.enum([
+            "sleep",
+            "weight",
+            "water",
+            "meal",
+            "exercise",
+            "reading",
+            "meditation",
+            "mood",
+            "life",
+            "note",
+          ]),
+          raw_text: z.string(),
+          payload,
+          precision: accuracy,
+          occurred_at: time.nullable(),
+        }),
+      )
+      .min(1)
+      .max(100),
+  },
+  async ({ events, message_id, journal_date, received_at }) => {
+    const source_system = env.DAYFOLIO_SOURCE || "mcp";
+    const batch = events.map((e, i) => ({
+      ...e,
+      journal_date,
+      received_at,
+      source_system,
+      source_type: "conversation",
+      external_event_id: message_id + "-" + i,
+    }));
+    return request(
+      "events",
+      batch,
+      "POST",
+      digest(JSON.stringify([source_system, message_id])),
+    );
+  },
+);
+register(
+  "check_day",
+  "读回授权日期的汇总、事件 ID 和版本。",
+  { journal_date: date },
+  (a) => request("days/" + a.journal_date + "/summary"),
+);
+register(
+  "correct_event",
+  "仅在本人更正记录时调用。版本冲突必须核对，不强制覆盖。",
+  {
+    event_id: id,
+    expected_revision: z.number().int(),
+    raw_text: z.string(),
+    payload,
+    precision: accuracy,
+  },
+  ({ event_id, ...patch }) => request("events/" + event_id, patch, "PATCH"),
+);
+register(
+  "write_review",
+  "依据已核实事实整理当天复盘。",
+  {
+    journal_date: date,
+    source_revision: z.number().int(),
+    title: z.string(),
+    daily_summary: z.string(),
+    reflection: z.string(),
+    next_steps: z.string(),
+  },
+  ({ journal_date, ...body }) =>
+    request("days/" + journal_date + "/review", body),
+);
+register(
+  "write_period",
+  "保存已核实的周记或月记，最多 31 天。",
+  { from: date, to: date, content: z.string() },
+  (data) => request("periods", data),
+);
+register(
+  "attach_image",
+  "只处理用户已发送给当前智能体的图片。相对路径限定在专用附件目录内。照片和截图必须关联事件。不要转发给第三方。",
+  {
+    journal_date: date,
+    filename: z.string(),
+    kind: z.enum(["original_screenshot", "photo", "comic"]),
+    event_ids: z.array(id).max(30),
+    captured_at: time.optional(),
+  },
+  async ({ filename, event_ids, kind, journal_date, captured_at }) => {
+    if (!env.DAYFOLIO_INBOX || (!event_ids.length && kind !== "comic"))
+      throw new Failure("缺少专用附件目录或事件 ID");
+    const dir = await realpath(env.DAYFOLIO_INBOX),
+      path = await realpath(resolve(dir, filename)),
+      file = await stat(path);
+    if (
+      dir === "/" ||
+      !path.startsWith(dir + sep) ||
+      !file.isFile() ||
+      file.size > 20971520
+    )
+      throw new Failure("不支持的路径或大小");
+    const mime_type = {
+      png: "image/png",
+      jpg: "image/jpeg",
+      jpeg: "image/jpeg",
+      webp: "image/webp",
+      heic: "image/heic",
+    }[path.split(".").at(-1).toLowerCase()];
+    if (!mime_type) throw new Failure("不支持此文件格式");
+    const bytes = await readFile(path);
+    const m = await request("media/init", {
+      journal_date,
+      kind,
+      captured_at,
+      filename: basename(path),
+      size: bytes.length,
+      sha256: digest(bytes),
+      source: env.DAYFOLIO_SOURCE || "mcp",
+      mime_type,
+    });
+    const url = new URL(m.put_url);
+    if (
+      url.origin !== base &&
+      !(
+        url.protocol === "https:" &&
+        url.hostname.endsWith(".r2.cloudflarestorage.com")
+      )
+    )
+      throw new Failure("不可信的上传地址");
+    const r = await fetch(url, {
+      method: "PUT",
+      redirect: "error",
+      headers: { "Content-Type": mime_type },
+      body: bytes,
+      signal: AbortSignal.timeout(60000),
+    });
+    if (!r.ok) throw new Failure("待重试，附件上传未确认");
+    const { media_id } = await request("media/" + m.media_id + "/complete", {
+      upload_id: m.upload_id,
+    });
+    let revision;
+    if (kind !== "comic")
+      for (const eid of event_ids)
+        revision = (await request("events/" + eid + "/media", { media_id }))
+          .source_revision;
+    return { media_id, source_revision: revision };
+  },
+);
+register(
+  "propose_character",
+  "根据用户指定的文字设定提出漫画角色。只返回待确认版本，需本人在设置确认，未经授权不可使用。",
+  { name: z.string(), description: z.string() },
+  async (data) => {
+    const c = await request("characters", { ...data, consent: false });
+    return { character_version: c.version, approved: false };
+  },
+);
+register(
+  "register_comic",
+  "用已批准角色和已核实事件登记外部创作的漫画。",
+  {
+    journal_date: date,
+    media_id: id,
+    character_version: id,
+    source_revision: z.number().int(),
+    generation_source: z.string(),
+    style: z.string(),
+    panels: z
+      .array(
+        z.object({
+          caption: z.string(),
+          time: z.string(),
+          linked_event_ids: z.array(id).min(1),
+        }),
+      )
+      .min(1)
+      .max(6),
+  },
+  ({ journal_date, ...body }) =>
+    request("days/" + journal_date + "/comics", body),
+);
+await server.connect(new StdioServerTransport());

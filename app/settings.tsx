@@ -1,7 +1,7 @@
 "use client";
 import { useState, useEffect } from "react";
-import { api, upload } from "./journal";
-import { today } from "../lib/model";
+import { api } from "./journal";
+import Goals from "./goals";
 export default function Settings() {
   const [s, set] = useState<any>(),
     [key, show] = useState(""),
@@ -14,6 +14,8 @@ export default function Settings() {
   return (
     <>
       <h1>个人设置</h1>
+      <Goals goals={s.goals} refresh={refresh} />
+      <h2>连接与存储</h2>
       <p>
         {s.local ? "本机独立存储" : "云端私有存储"} · 原图{" "}
         {(s.bytes / 1048576).toFixed(2)} MiB{" "}
@@ -21,172 +23,98 @@ export default function Settings() {
       </p>
       <div className="charts">
         <article className="paper">
-          <form
-            onSubmit={async (e) => {
-              e.preventDefault();
-              const f = new FormData(e.currentTarget);
-              show(
-                (
-                  await api("tokens", {
-                    name: f.get("name"),
-                    days: Number(f.get("days")),
-                    scopes: f.getAll("scope"),
-                    summary_dates: f.get("summary") ? [f.get("summary")] : [],
-                  })
-                ).token,
-              );
-              await refresh();
-            }}
-          >
-            <h2>连接智能体</h2>
-            <small>API 地址　{location.origin}/api/v1</small>
-            <input name="name" required placeholder="智能体名称" />
-            <label>
-              有效天数（最多 90）
-              <input
-                name="days"
-                type="number"
-                min="1"
-                max="90"
-                defaultValue="7"
-              />
-            </label>
-            {[
-              "journal:write",
-              "media:write",
-              "journal:read-summary",
-              "journal:correct",
-            ].map((v, i) => (
-              <label key={v}>
-                <input
-                  type="checkbox"
-                  name="scope"
-                  value={v}
-                  defaultChecked={!i}
-                />
-                {
-                  [
-                    "写入日记与复盘",
-                    "上传附件",
-                    "读回写入日的汇总",
-                    "修正自身记录",
-                  ][i]
-                }
-              </label>
-            ))}
-            <label>
-              额外授权的摘要日期（只读令牌需要）
-              <input name="summary" type="date" />
-            </label>
-            <button className="green">生成令牌</button>
-          </form>
-          {key && (
-            <div>
-              <p>只显示一次，请立即存入密钥管理器</p>
-              <code>{key}</code>
-              <button onClick={() => show("")}>已保存，隐藏</button>
-            </div>
+          <h2>连接智能体</h2>
+          <small>{location.origin}/api/v1</small>
+          <p>
+            在智能体对话中说出今天的事，授权后由它整理记录和图片。日记页会自动更新。
+          </p>
+          {s.receipts.length > 0 ? (
+            <>
+              <strong>最近的同步回执</strong>
+              {s.receipts.map((r: any) => (
+                <small key={r.date}>
+                  {r.date} · 已接收 {r.count} 条{" "}
+                  {r.pending ? " · " + r.pending + " 个附件待重试" : ""}
+                </small>
+              ))}
+            </>
+          ) : (
+            <small>尚未收到智能体写入</small>
           )}
-          {s.tokens.map((t: any) => (
-            <div className="between" key={t.id}>
-              {t.name}
-              <button
-                disabled={t.revoked}
-                onClick={async () => {
-                  await api("tokens/" + t.id, {}, "DELETE");
-                  show("");
-                  await refresh();
-                }}
-              >
-                {t.revoked ? "已撤销" : "撤销"}
-              </button>
-            </div>
-          ))}
-        </article>
-        <article className="paper">
-          <form
-            onSubmit={async (e) => {
-              e.preventDefault();
-              const f = new FormData(e.currentTarget),
-                file = f.get("file") as File;
-              await api("characters", {
-                name: f.get("name"),
-                description: f.get("description"),
-                consent: f.has("consent"),
-                reference_media_ids: file.size
-                  ? [await upload(file, today(), "avatar_reference")]
-                  : [],
-              });
-              await refresh();
-            }}
-          >
-            <h2>漫画角色</h2>
-            <input required name="name" placeholder="角色名称" />
-            <textarea name="description" placeholder="外貌、衣着与画风" />
-            <label>
-              私密参考图（可选）
-              <input
-                name="file"
-                type="file"
-                accept="image/png,image/jpeg,image/webp"
-              />
-            </label>
-            <label>
-              <input type="checkbox" name="consent" />
-              同意此版本用于生活漫画
-            </label>
-            <small>本站不会自动发送参考图给生成服务。</small>
-            <button className="green">保存新版本</button>
-          </form>
-          {s.characters.map((c: any) => (
-            <div key={c.version}>
-              <p>
-                {c.name} · {c.consent ? "已授权" : "未授权"}
-              </p>
-              <code>{c.version}</code>
-              {c.consent && (
+          {!key && (
+            <button
+              className="green"
+              onClick={async () => {
+                const auth = await api("tokens", {
+                  name: "对话助手",
+                  days: 30,
+                  scopes: [
+                    "journal:write",
+                    "media:write",
+                    "journal:correct",
+                    "journal:read-summary",
+                  ],
+                });
+                show(auth.token);
+                await refresh();
+              }}
+            >
+              授权对话助手 · 30 天
+            </button>
+          )}
+          <small>
+            可写入、上传、修正自身记录并读回写入日的摘要。不能删除、导出或读取原图。授权后仍需在智能体端完成连接。
+          </small>
+          {key && (
+            <>
+              <strong>仅显示一次，请保存在智能体的密钥管理器</strong>
+              <code>{key}</code>
+              <button onClick={() => show("")}>隐藏</button>
+            </>
+          )}
+          {s.tokens
+            .filter((t: any) => !t.revoked && t.expires > Date.now())
+            .map((t: any) => (
+              <div className="between" key={t.id}>
+                <span>
+                  {t.name} · {new Date(t.expires).toLocaleDateString()} 到期
+                </span>
                 <button
                   onClick={async () => {
-                    await api("characters/" + c.version, {}, "DELETE");
+                    await api("tokens/" + t.id, {}, "DELETE");
+                    show("");
                     await refresh();
                   }}
                 >
-                  撤销授权
+                  撤销
                 </button>
-              )}
-            </div>
-          ))}
+              </div>
+            ))}
         </article>
-        <form
-          className="paper"
-          onSubmit={async (e) => {
-            e.preventDefault();
-            const f = new FormData(e.currentTarget);
-            await api("goals", {
-              date: f.get("date"),
-              kind: f.get("kind"),
-              value: Number(f.get("value")),
-            });
-            await refresh();
-          }}
-        >
-          <h2>个人目标</h2>
-          <select name="kind">
-            <option value="water">饮水 mL</option>
-            <option value="weight">体重 kg</option>
-          </select>
-          <input required type="number" name="value" min="0.1" step="any" />
-          <label>
-            生效日期
-            <input type="date" required name="date" defaultValue={today()} />
-          </label>
-          <button className="green">保存目标</button>
-          {s.goals.map((g: any, i: number) => (
-            <small key={i}>
-              {g.date}　{g.value} {g.kind === "weight" ? "kg" : "mL"}
-            </small>
-          ))}
-        </form>
+        {s.characters.length > 0 && (
+          <article className="paper">
+            <h2>漫画角色授权</h2>
+            {s.characters.map((c: any) => (
+              <section key={c.version}>
+                <strong>{c.name}</strong>
+                <p>{c.description}</p>
+                <small>{c.version}</small>
+                <button
+                  onClick={async () => {
+                    await api(
+                      "characters/" + c.version + (c.consent ? "" : "/approve"),
+                      {},
+                      c.consent ? "DELETE" : "POST",
+                    );
+                    await refresh();
+                  }}
+                >
+                  {c.consent ? "撤销授权" : "确认用于生活漫画"}
+                </button>
+              </section>
+            ))}
+          </article>
+        )}
         <form
           className="paper"
           onSubmit={async (e) => {
