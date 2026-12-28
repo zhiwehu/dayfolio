@@ -1,0 +1,321 @@
+openapi: 3.1.0
+info:
+  title: Dayfolio
+  version: 1.0.0
+  description: Single-owner journal. Agent access is limited to explicitly scoped operations.
+servers:
+  - url: /api/v1
+security:
+  - bearer: []
+  - session: []
+paths:
+  /health:
+    get:
+      operationId: health
+      security: []
+      responses:
+        '200': {description: status and api_version}
+  /events:
+    post:
+      operationId: createEvents
+      description: journal:write. One event or atomic batch. Reuse key only with identical JSON.
+      parameters:
+        - {in: header, name: Idempotency-Key, required: true, schema: {type: string, minLength: 1, maxLength: 200}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - {$ref: '#/components/schemas/Event'}
+                - {type: array, minItems: 1, maxItems: 100, items: {$ref: '#/components/schemas/Event'}}
+      responses:
+        '200':
+          description: IDs and current revisions at write time
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - {$ref: '#/components/schemas/Receipt'}
+                  - {type: object, properties: {results: {type: array, items: {$ref: '#/components/schemas/Receipt'}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /events/{id}:
+    parameters: [{$ref: '#/components/parameters/id'}]
+    patch:
+      operationId: correctEvent
+      description: journal:correct, only events created by this token. Replace whole payload.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [expected_revision]
+              properties:
+                expected_revision: {type: integer, minimum: 1}
+                raw_text: {type: string}
+                payload: {type: object}
+                occurred_at: {type: [string, 'null'], format: date-time}
+                precision: {enum: [reported, measured, estimated]}
+      responses:
+        '200': {description: Updated event_id, revision and source_revision}
+        default: {$ref: '#/components/responses/Error'}
+    delete:
+      operationId: deleteEvent
+      security: [{session: []}]
+      requestBody: {$ref: '#/components/requestBodies/Confirm'}
+      responses:
+        '200': {description: Removed}
+        default: {$ref: '#/components/responses/Error'}
+  /events/{id}/media:
+    parameters: [{$ref: '#/components/parameters/id'}]
+    post:
+      operationId: linkEvidence
+      description: journal:write. Same actor and date.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, required: [media_id], properties: {media_id: {type: string, format: uuid}}}
+      responses:
+        '200': {description: Current source_revision}
+        default: {$ref: '#/components/responses/Error'}
+  /media/init:
+    post:
+      operationId: initUpload
+      description: media:write. PUT bytes to put_url without Bearer or Cookie. Use declared Content-Type and Content-Length.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [journal_date, kind, size, mime_type, filename, sha256, source]
+              properties:
+                journal_date: {type: string, format: date}
+                kind: {enum: [photo, original_screenshot, comic]}
+                size: {type: integer, minimum: 1, maximum: 20971520}
+                mime_type: {enum: [image/png, image/jpeg, image/webp, image/heic]}
+                sha256: {type: string, pattern: '^[a-f0-9]{64}$'}
+                filename: {type: string, maxLength: 255}
+                source: {type: string}
+                captured_at: {type: string, format: date-time}
+      responses:
+        '200':
+          description: Temporary staging upload
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  media_id: {type: string, format: uuid}
+                  upload_id: {type: string}
+                  expires_in: {type: integer}
+                  put_url: {type: string, format: uri}
+        default: {$ref: '#/components/responses/Error'}
+  /media/{id}/complete:
+    parameters: [{$ref: '#/components/parameters/id'}]
+    post:
+      operationId: completeUpload
+      description: media:write. Only uploader. Use returned canonical media_id.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, required: [upload_id], properties: {upload_id: {type: string}}}
+      responses:
+        '200': {description: Verified media_id}
+        default: {$ref: '#/components/responses/Error'}
+  /media/{id}/access:
+    parameters: [{$ref: '#/components/parameters/id'}]
+    get:
+      operationId: readMedia
+      security: [{session: []}]
+      parameters:
+        - {in: query, name: thumb, schema: {type: string}}
+        - {in: query, name: download, schema: {type: string}}
+      responses:
+        '200': {description: Private image bytes}
+        '307': {description: Short-lived URL}
+        default: {$ref: '#/components/responses/Error'}
+  /media/{id}:
+    parameters: [{$ref: '#/components/parameters/id'}]
+    delete:
+      operationId: deleteMedia
+      security: [{session: []}]
+      requestBody: {$ref: '#/components/requestBodies/Confirm'}
+      responses:
+        '200': {description: Removed}
+        default: {$ref: '#/components/responses/Error'}
+  /days/{date}/summary:
+    parameters: [{$ref: '#/components/parameters/date'}]
+    get:
+      operationId: readSummary
+      description: journal:read-summary. Only explicitly approved dates or dates with this token's events.
+      responses:
+        '200': {description: journal_date, source_revision, metrics and own event IDs with revisions}
+        default: {$ref: '#/components/responses/Error'}
+  /days/{date}:
+    parameters: [{$ref: '#/components/parameters/date'}]
+    get:
+      operationId: readDay
+      security: [{session: []}]
+      responses:
+        '200': {description: Daily events, media metadata, goals, review and comic versions}
+        default: {$ref: '#/components/responses/Error'}
+  /days/{date}/review:
+    parameters: [{$ref: '#/components/parameters/date'}]
+    post:
+      operationId: writeReview
+      description: journal:write. Requires an existing event by actor on this date.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [title, daily_summary, reflection, next_steps, source_revision]
+              properties:
+                title: {type: string}
+                daily_summary: {type: string}
+                reflection: {type: string}
+                next_steps: {type: string}
+                source_revision: {type: integer}
+      responses:
+        '200': {description: Saved review}
+        default: {$ref: '#/components/responses/Error'}
+  /days/{date}/comics:
+    parameters: [{$ref: '#/components/parameters/date'}]
+    post:
+      operationId: registerComic
+      description: journal:write, verified comic, approved character and existing events.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [media_id, character_version, source_revision, generation_source, style, panels]
+              properties:
+                media_id: {type: string, format: uuid}
+                character_version: {type: string, format: uuid}
+                source_revision: {type: integer}
+                generation_source: {type: string}
+                style: {type: string}
+                panels:
+                  type: array
+                  minItems: 1
+                  maxItems: 6
+                  items:
+                    type: object
+                    required: [caption, time, linked_event_ids]
+                    properties:
+                      caption: {type: string}
+                      time: {type: string}
+                      linked_event_ids: {type: array, minItems: 1, items: {type: string, format: uuid}}
+      responses:
+        '200': {description: Selected comic}
+        default: {$ref: '#/components/responses/Error'}
+  /trends:
+    get:
+      operationId: readTrends
+      security: [{session: []}]
+      parameters: [{$ref: '#/components/parameters/from'}, {$ref: '#/components/parameters/to'}]
+      responses:
+        '200': {description: Inclusive rows, coverage, units and reviews}
+        default: {$ref: '#/components/responses/Error'}
+  /export:
+    get:
+      operationId: exportJournal
+      security: [{session: []}]
+      parameters:
+        - {$ref: '#/components/parameters/from'}
+        - {$ref: '#/components/parameters/to'}
+        - {in: header, name: X-Confirm-Export, required: true, schema: {const: 'yes'}}
+      responses:
+        '200': {description: JSON, Markdown, media manifest, goals, characters and period reviews}
+        default: {$ref: '#/components/responses/Error'}
+components:
+  securitySchemes:
+    bearer: {type: http, scheme: bearer}
+    session: {type: apiKey, in: cookie, name: df, description: Local cookie name includes port suffix}
+  parameters:
+    id: {in: path, name: id, required: true, schema: {type: string, format: uuid}}
+    date: {in: path, name: date, required: true, schema: {type: string, format: date}}
+    from: {in: query, name: from, schema: {type: string, format: date}}
+    to: {in: query, name: to, schema: {type: string, format: date}}
+  requestBodies:
+    Confirm:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [confirm, password]
+            properties:
+              confirm: {const: true}
+              email: {type: string}
+              password: {type: string, format: password}
+  responses:
+    Error:
+      description: 400 invalid, 401 unauthorized, 403 denied, 404 missing, 409 conflict, 410 expired, 413 oversized, 422 integrity, 429 rate, 503 unavailable
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              error:
+                type: object
+                properties:
+                  code: {type: string}
+                  message: {type: string}
+                  request_id: {type: string, format: uuid}
+  schemas:
+    Receipt:
+      type: object
+      required: [event_id, revision, source_revision, deduplicated]
+      properties:
+        event_id: {type: string, format: uuid}
+        revision: {type: integer}
+        source_revision: {type: integer}
+        deduplicated: {type: boolean}
+    Event:
+      type: object
+      additionalProperties: false
+      required: [journal_date, source_system, source_type, external_event_id, kind, raw_text, precision, payload]
+      properties:
+        schema_version: {const: '1.0'}
+        journal_date: {type: string, format: date}
+        timezone: {const: Asia/Shanghai}
+        source_system: {type: string}
+        source_type: {type: string}
+        source_ref: {type: string}
+        external_event_id: {type: string}
+        kind: {enum: [sleep, weight, water, meal, exercise, reading, meditation, mood, note, life]}
+        occurred_at: {type: [string, 'null'], format: date-time}
+        received_at: {type: string, format: date-time}
+        raw_text: {type: string, minLength: 1, maxLength: 8000}
+        precision: {enum: [reported, measured, estimated]}
+        payload:
+          type: object
+          description: Required fields and units by kind are defined in agent.md and lib/model.ts.
+          properties:
+            volume_ml: {type: number, exclusiveMinimum: 0}
+            duration_s: {type: integer, minimum: 1, maximum: 86400}
+            kg: {type: number, exclusiveMinimum: 0}
+            morning: {type: boolean}
+            action: {type: string}
+            distance_m: {type: number, exclusiveMinimum: 0}
+            sets: {type: integer, minimum: 1}
+            reps: {type: integer, minimum: 1}
+            meal: {enum: [早餐, 午餐, 晚餐, 加餐]}
+            stages:
+              type: array
+              items:
+                type: object
+                required: [stage, duration_s]
+                properties:
+                  stage: {enum: [deep, light, rem, awake]}
+                  duration_s: {type: integer, minimum: 1}

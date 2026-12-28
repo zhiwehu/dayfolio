@@ -1,0 +1,799 @@
+import { NextRequest, NextResponse } from "next/server";
+import { randomBytes, randomUUID as uuid } from "node:crypto";
+import sharp from "sharp";
+import { z } from "zod";
+import {
+  aggregate,
+  event,
+  date,
+  blank,
+  today,
+  shift,
+  Entry,
+} from "../../../../lib/model";
+import {
+  cookieName,
+  transaction,
+  hash,
+  origin,
+  local,
+  fail,
+  login,
+  session,
+  read,
+  put,
+  remove,
+  max,
+  accessURL,
+  uploadURL,
+} from "../../../../lib/store";
+const json = (x: unknown) =>
+  NextResponse.json(x, { headers: { "Cache-Control": "private, no-store" } });
+const secret = () => randomBytes(32).toString("base64url");
+const scopes = [
+  "journal:write",
+  "journal:read-summary",
+  "media:write",
+  "journal:correct",
+] as const;
+const text = z.string().max(6000),
+  rev = z.number().int().nonnegative();
+const rate = new Map<string, number>();
+async function handle(r: NextRequest) {
+  const request_id = uuid();
+  try {
+    const path = r.nextUrl.pathname.slice(8),
+      [p, id, op, extra] = path.split("/"),
+      method = r.method,
+      get = method === "GET",
+      post = method === "POST",
+      q = r.nextUrl.searchParams;
+    if (extra !== undefined) fail(404, "route");
+    if (get && path === "health")
+      return json({ status: "ok", api_version: "1.0" });
+    const bearer = r.headers.get("authorization"),
+      cookie = r.cookies.get(cookieName)?.value || "";
+    if (local && r.headers.get("host") !== new URL(origin).host)
+      fail(403, "host");
+    if (
+      ((!get && !bearer && method !== "PUT") || r.headers.has("origin")) &&
+      r.headers.get("origin") !== origin
+    )
+      fail(403, "origin");
+    const k =
+      Math.floor(Date.now() / 60000) +
+      ":" +
+      (p === "login" ? "login" : hash(bearer || cookie));
+    if (rate.size > 2000) rate.clear();
+    rate.set(k, (rate.get(k) || 0) + 1);
+    if (rate.get(k)! > (p === "login" ? 12 : 300)) fail(429, "rate");
+    if (
+      Number(r.headers.get("content-length")) >
+      (method === "PUT" ? max : 512000)
+    )
+      fail(413, "size");
+    const body = async (limit: number) => {
+      const stream = r.body?.getReader(),
+        parts: Buffer[] = [];
+      let n = 0;
+      while (stream) {
+        const { done, value } = await stream.read();
+        if (done) break;
+        n += value.length;
+        if (n > limit) {
+          await stream.cancel();
+          fail(413, "size");
+        }
+        parts.push(Buffer.from(value!));
+      }
+      return Buffer.concat(parts);
+    };
+    const input =
+      !get && method !== "PUT"
+        ? JSON.parse((await body(512000)).toString() || "{}")
+        : {};
+    return await transaction(!get, async (b) => {
+      const now = Date.now();
+      if (post && path === "login") {
+        const { email, password } = z
+          .object({
+            email: z.string().default(""),
+            password: z.string().min(1),
+          })
+          .parse(input);
+        const key = await login(email, password);
+        b.sessions = b.sessions.filter((s) => s.until > now).slice(-9);
+        b.sessions.push({
+          id: hash(key),
+          until: now + (local ? 86400000 : 3600000),
+        });
+        const out = json({ ok: true });
+        out.cookies.set(cookieName, key, {
+          httpOnly: true,
+          sameSite: "strict",
+          secure: !local,
+          path: "/",
+          maxAge: local ? 86400 : 3600,
+        });
+        return out;
+      }
+      if (local && method === "PUT" && p === "upload") {
+        const m = b.media.find(
+          (m) =>
+            m.upload_id && m.upload_id === id && m.expires > now && !m.ready,
+        );
+        if (!m || m.alias || m.mime_type !== r.headers.get("content-type"))
+          fail(403, "upload");
+        await put("staging-" + id, await body(max), m.mime_type);
+        return json({ ok: true });
+      }
+      const token = bearer
+        ? b.tokens.find(
+            (t) =>
+              !t.revoked &&
+              t.expires > now &&
+              t.hash === hash(bearer.replace(/^Bearer /, "")) &&
+              bearer.startsWith("Bearer "),
+          )
+        : null;
+      if (bearer ? !token : !(await session(b, cookie)))
+        fail(401, "unauthorized");
+      const actor = token?.id || "owner";
+      function allow(scope?: string) {
+        if (token && !token.scopes.includes(scope)) fail(403, "scope");
+      }
+      const confirm = async () => {
+        allow();
+        if (input.confirm !== true) fail(400, "confirm");
+        await login(
+          z.string().parse(input.email || ""),
+          z.string().parse(input.password),
+        );
+      };
+      if (post && path === "logout") {
+        allow();
+        b.sessions = b.sessions.filter((s) => s.id !== hash(cookie));
+        const out = json({ ok: true });
+        out.cookies.delete(cookieName);
+        return out;
+      }
+      const dates = Object.keys(b.days)
+        .filter((d) => {
+          const a = b.days[d];
+          return (
+            a.events.length ||
+            a.review ||
+            a.comics.length ||
+            b.media.some(
+              (m) =>
+                m.ready && m.kind !== "avatar_reference" && m.dates.includes(d),
+            )
+          );
+        })
+        .sort();
+      const info = (m: any) => ({
+        id: m.id,
+        kind: m.kind,
+        filename: m.filename,
+        mime_type: m.mime_type,
+        size: m.size,
+        sha256: m.sha256,
+        source: m.source,
+        captured_at: m.captured_at,
+        received_at: m.received_at,
+      });
+      const goals = (d: string) =>
+        Object.fromEntries(
+          b.goals
+            .filter((g) => g.date <= d)
+            .sort((a, c) => a.date.localeCompare(c.date))
+            .map((g) => [g.kind, g.value]),
+        );
+      if (path === "settings" && get) {
+        allow();
+        return json({
+          local,
+          tokens: b.tokens.map(({ hash, ...t }) => t),
+          characters: b.characters,
+          goals: b.goals,
+          bytes: b.media.reduce((n, m) => n + (m.ready ? m.size : 0), 0),
+        });
+      }
+      if (post && path === "tokens") {
+        allow();
+        const data = z
+          .strictObject({
+            name: z.string().min(1).max(60),
+            scopes: z.array(z.enum(scopes)).min(1),
+            days: z.number().int().min(1).max(90),
+            summary_dates: z.array(date).max(31).default([]),
+          })
+          .parse(input);
+        const value = secret(),
+          t = {
+            ...data,
+            id: uuid(),
+            hash: hash(value),
+            expires: now + 86400000 * data.days,
+            revoked: false,
+          };
+        b.tokens.push(t);
+        return json({ token: value, id: t.id });
+      }
+      if (method === "DELETE" && p === "tokens") {
+        allow();
+        const t = b.tokens.find((x) => x.id === id);
+        if (!t) fail(404, "missing");
+        t.revoked = true;
+        return json({ ok: true });
+      }
+      if (post && path === "goals") {
+        allow();
+        b.goals.push(
+          z
+            .strictObject({
+              date,
+              kind: z.enum(["water", "weight"]),
+              value: z.number().positive(),
+            })
+            .parse(input),
+        );
+        return json({ ok: true });
+      }
+      if (post && path === "characters") {
+        allow();
+        const data = z
+          .strictObject({
+            name: z.string().min(1).max(60),
+            description: text,
+            consent: z.boolean(),
+            reference_media_ids: z.array(z.uuid()).default([]),
+          })
+          .parse(input);
+        if (
+          data.reference_media_ids.some(
+            (mid) =>
+              !b.media.some(
+                (m) => m.id === mid && m.ready && m.kind === "avatar_reference",
+              ),
+          )
+        )
+          fail(400, "reference");
+        const c = {
+          ...data,
+          version: uuid(),
+          approved_at: data.consent ? now : null,
+        };
+        b.characters.push(c);
+        return json(c);
+      }
+      if (method === "DELETE" && p === "characters") {
+        allow();
+        const c = b.characters.find((x) => x.version === id);
+        if (!c) fail(404, "missing");
+        c.consent = false;
+        return json({ ok: true });
+      }
+      if (post && path === "events") {
+        allow("journal:write");
+        const key = z
+            .string()
+            .min(1)
+            .max(200)
+            .parse(r.headers.get("idempotency-key")),
+          rid = hash(actor + ":" + key),
+          digest = hash(JSON.stringify(input)),
+          old = b.requests[rid];
+        if (old) {
+          if (old.digest !== digest) fail(409, "key_reused");
+          return json({ ...old.result, deduplicated: true });
+        }
+        const rows = z
+          .array(event)
+          .min(1)
+          .max(100)
+          .parse(Array.isArray(input) ? input : [input]);
+        const results = rows.map((e) => {
+          const prev = Object.values(b.days)
+            .flatMap((a) => a.events)
+            .find(
+              (x: any) =>
+                x.source_system === e.source_system &&
+                x.external_event_id === e.external_event_id,
+            );
+          if (prev) {
+            if (
+              (prev as any).actor !== actor ||
+              (prev as any).digest !== hash(JSON.stringify(e))
+            )
+              fail(409, "external_id");
+            return {
+              event_id: prev.id,
+              revision: prev.revision,
+              deduplicated: true,
+              source_revision: b.days[e.journal_date].revision,
+            };
+          }
+          const day = (b.days[e.journal_date] ??= blank());
+          const row = {
+            ...e,
+            occurred_at: e.occurred_at
+              ? new Date(e.occurred_at).toISOString()
+              : null,
+            received_at: e.received_at || new Date().toISOString(),
+            actor,
+            digest: hash(JSON.stringify(e)),
+            id: uuid(),
+            revision: 1,
+            media: [],
+          };
+          day.events.push(row);
+          day.revision++;
+          return {
+            event_id: row.id,
+            revision: 1,
+            deduplicated: false,
+            source_revision: day.revision,
+          };
+        });
+        const result = Array.isArray(input) ? { results } : results[0];
+        b.requests[rid] = { digest, result };
+        return json(result);
+      }
+      if (p === "events" && id) {
+        allow(
+          method === "PATCH"
+            ? "journal:correct"
+            : post
+              ? "journal:write"
+              : undefined,
+        );
+        const a =
+          Object.values(b.days).find((a) =>
+            a.events.some((e) => e.id === id),
+          ) ?? fail(404, "missing");
+        const e = a.events.find((e) => e.id === id)!;
+        if (token && (e as any).actor !== actor) fail(403, "actor");
+        if (post && op === "media") {
+          const m = b.media.find(
+            (m) =>
+              m.ready &&
+              m.id === input.media_id &&
+              m.dates.includes(e.journal_date) &&
+              (!token || m.actors.includes(actor)) &&
+              ["photo", "original_screenshot"].includes(m.kind),
+          );
+          if (!m) fail(404, "media");
+          if (!e.media.includes(m.id)) {
+            e.media.push(m.id);
+            a.revision++;
+          }
+          return json({ source_revision: a.revision });
+        }
+        if (method === "PATCH") {
+          const { expected_revision, ...patch } = z
+            .strictObject({
+              expected_revision: rev,
+              raw_text: text.optional(),
+              occurred_at: z.iso
+                .datetime({ offset: true })
+                .nullable()
+                .optional(),
+              payload: z.record(z.string(), z.unknown()).optional(),
+              precision: z
+                .enum(["reported", "measured", "estimated"])
+                .optional(),
+            })
+            .parse(input);
+          if (expected_revision !== e.revision) fail(409, "revision");
+          const {
+            id: _,
+            media,
+            revision,
+            actor: author,
+            digest,
+            ...raw
+          } = e as Entry & { actor: string; digest: string };
+          const next = event.parse({ ...raw, ...patch });
+          if (next.occurred_at)
+            next.occurred_at = new Date(next.occurred_at).toISOString();
+          b.history.push(structuredClone(e));
+          Object.assign(e, next, { revision: revision + 1 });
+          a.revision++;
+          return json({
+            event_id: id,
+            revision: e.revision,
+            source_revision: a.revision,
+          });
+        }
+        if (method === "DELETE") {
+          await confirm();
+          a.events = a.events.filter((x) => x !== e);
+          b.history = b.history.filter((x) => x.id !== id);
+          a.revision++;
+          b.audit.push({ id, now });
+          return json({ ok: true });
+        }
+      }
+      if (p === "days") {
+        date.parse(id);
+        const a = b.days[id] || blank();
+        if (get && op === "summary") {
+          allow("journal:read-summary");
+          if (
+            token &&
+            !token.summary_dates?.includes(id) &&
+            !a.events.some((x: any) => x.actor === actor)
+          )
+            fail(403, "date");
+          return json({
+            journal_date: id,
+            source_revision: a.revision,
+            metrics: aggregate(a),
+            events: a.events
+              .filter((e: any) => !token || e.actor === actor)
+              .map((e) => ({ id: e.id, revision: e.revision })),
+          });
+        }
+        if (get && !op) {
+          allow();
+          return json({
+            ...a,
+            dates,
+            goals: goals(id),
+            media: b.media
+              .filter(
+                (m) =>
+                  m.ready &&
+                  m.dates.includes(id) &&
+                  m.kind !== "avatar_reference",
+              )
+              .map(info),
+          });
+        }
+        if (post) {
+          allow("journal:write");
+          if (input.source_revision !== a.revision) fail(409, "stale");
+          if (token && !a.events.some((x: any) => x.actor === actor))
+            fail(403, "date");
+          b.days[id] = a;
+          if (op === "review") {
+            a.review = z
+              .strictObject({
+                title: text,
+                daily_summary: text,
+                reflection: text,
+                next_steps: text,
+                source_revision: rev,
+              })
+              .parse(input);
+            return json(a.review);
+          }
+          if (op === "comics") {
+            const c = z
+              .strictObject({
+                media_id: z.uuid(),
+                character_version: z.uuid(),
+                source_revision: rev,
+                generation_source: text.min(1),
+                style: text,
+                panels: z
+                  .array(
+                    z.strictObject({
+                      caption: text.min(1),
+                      time: text,
+                      linked_event_ids: z.array(z.uuid()).min(1),
+                    }),
+                  )
+                  .min(1)
+                  .max(6),
+              })
+              .parse(input);
+            if (
+              !b.characters.some(
+                (x) => x.version === c.character_version && x.consent,
+              ) ||
+              !b.media.some(
+                (m) =>
+                  m.id === c.media_id &&
+                  m.ready &&
+                  m.dates.includes(id) &&
+                  m.kind === "comic" &&
+                  (!token || m.actors.includes(actor)),
+              ) ||
+              c.panels.some((x) =>
+                x.linked_event_ids.some(
+                  (i) => !a.events.some((e) => e.id === i),
+                ),
+              )
+            )
+              fail(400, "links");
+            a.comics = [
+              c,
+              ...a.comics.filter((x) => x.media_id !== c.media_id),
+            ];
+            return json(c);
+          }
+          if (op === "select") {
+            allow();
+            const c = a.comics.find((c) => c.media_id === input.media_id);
+            if (!c) fail(404, "missing");
+            a.comics = [c, ...a.comics.filter((x) => x !== c)];
+            return json(c);
+          }
+        }
+      }
+      if (path === "periods" && post) {
+        allow();
+        const data = z
+          .strictObject({ from: date, to: date, content: text })
+          .parse(input);
+        b.periods = b.periods.filter(
+          (x) => x.from !== data.from || x.to !== data.to,
+        );
+        b.periods.push(data);
+        return json(data);
+      }
+      if (get && (path === "trends" || path === "export")) {
+        allow();
+        const from = date.parse(q.get("from") || dates[0] || today()),
+          to = date.parse(q.get("to") || dates.at(-1) || today());
+        if (from > to || Date.parse(to) - Date.parse(from) > 86400000 * 36525)
+          fail(400, "range");
+        const range = dates.filter((d) => d >= from && d <= to),
+          periods = b.periods.filter((x) => x.from >= from && x.to <= to);
+        if (path === "export") {
+          if (r.headers.get("x-confirm-export") !== "yes") fail(400, "confirm");
+          const days = Object.fromEntries(range.map((d) => [d, b.days[d]]));
+          const manifest = b.media
+            .filter((m) => m.ready)
+            .flatMap((m) =>
+              m.dates
+                .filter(
+                  (d: string) =>
+                    (!q.get("from") || d >= from) && (!q.get("to") || d <= to),
+                )
+                .map((d: string) => ({
+                  ...info(m),
+                  date: d,
+                  linked_event_ids: [
+                    ...new Set([
+                      ...b.days[d].events
+                        .filter((e) => e.media.includes(m.id))
+                        .map((e) => e.id),
+                      ...b.days[d].comics
+                        .filter((c) => c.media_id === m.id)
+                        .flatMap((c) =>
+                          c.panels.flatMap((p: any) => p.linked_event_ids),
+                        ),
+                    ]),
+                  ],
+                })),
+            );
+          const markdown = Object.fromEntries(
+            range.map((d) => [
+              d,
+              [
+                "# " + d + " " + (days[d].review?.title || ""),
+                ...days[d].events.map(
+                  (e) =>
+                    "- " +
+                    (e.occurred_at || "未知") +
+                    " " +
+                    e.raw_text +
+                    " " +
+                    JSON.stringify(e.payload),
+                ),
+                ...["daily_summary", "reflection", "next_steps"].map(
+                  (k) => days[d].review?.[k],
+                ),
+              ].join("\n\n"),
+            ]),
+          );
+          return json({
+            days,
+            manifest,
+            markdown,
+            periods: !q.get("from") && !q.get("to") ? b.periods : periods,
+            goals: b.goals.filter((g) => g.date <= to || !q.get("to")),
+            characters: b.characters.filter(
+              (c) =>
+                (!q.get("from") && !q.get("to")) ||
+                range.some((d) =>
+                  b.days[d].comics.some(
+                    (x) => x.character_version === c.version,
+                  ),
+                ),
+            ),
+          });
+        }
+        const rows = [];
+        for (let d = from; d <= to; d = shift(d, 1)) {
+          const a = b.days[d] || blank();
+          rows.push({
+            date: d,
+            ...aggregate(a),
+            goals: goals(d),
+            sources: a.events.map((e) => [e.kind, e.precision]),
+          });
+          if (d === to) break;
+        }
+        return json({
+          from,
+          to,
+          coverage: range.length,
+          rows,
+          periods,
+          units: { weight: "kg", water: "mL", duration: "s", actions: "reps" },
+        });
+      }
+      if (p === "media") {
+        if (post && id === "init") {
+          allow("media:write");
+          for (const old of b.media
+            .filter((x) => !x.ready && x.expires < now && x.upload_id)
+            .slice(0, 10)) {
+            await remove("staging-" + old.upload_id);
+            b.media = b.media.filter((x) => x !== old);
+          }
+          const data = z
+            .strictObject({
+              journal_date: date,
+              kind: z.enum([
+                "photo",
+                "original_screenshot",
+                "comic",
+                "avatar_reference",
+              ]),
+              size: z.number().int().positive().max(max),
+              mime_type: z.enum([
+                "image/png",
+                "image/jpeg",
+                "image/webp",
+                "image/heic",
+              ]),
+              filename: z.string().min(1).max(255),
+              source: text.min(1),
+              sha256: z.string().regex(/^[a-f0-9]{64}$/),
+              captured_at: z.iso.datetime({ offset: true }).optional(),
+            })
+            .parse(input);
+          if (data.kind === "avatar_reference") allow();
+          const upload_id = secret(),
+            mid = uuid();
+          b.media.push({
+            ...data,
+            dates: [data.journal_date],
+            actors: [actor],
+            upload_id,
+            id: mid,
+            expires: now + 300000,
+            received_at: new Date().toISOString(),
+          });
+          return json({
+            media_id: mid,
+            upload_id,
+            expires_in: 300,
+            put_url: local
+              ? origin + "/api/v1/upload/" + upload_id
+              : await uploadURL(upload_id, data.mime_type, data.size),
+          });
+        }
+        allow(op === "complete" ? "media:write" : undefined);
+        const m = b.media.find((m) => m.id === id);
+        if (!m) fail(404, "missing");
+        if (post && op === "complete") {
+          if (
+            !m.upload_id ||
+            !m.actors.includes(actor) ||
+            input.upload_id !== m.upload_id
+          )
+            fail(403, "actor");
+          if (m.ready || m.alias) return json({ media_id: m.alias || id });
+          if (m.expires < now) fail(410, "expired");
+          const buf = await read("staging-" + m.upload_id).catch(() =>
+            fail(400, "upload_missing"),
+          );
+          if (buf.length !== m.size || hash(buf) !== m.sha256)
+            fail(422, "integrity");
+          const image = sharp(buf, { limitInputPixels: 50000000 });
+          const meta = await image.metadata().catch(() => fail(422, "format"));
+          if (
+            "image/" +
+              (meta.format === "heif" && meta.compression === "hevc"
+                ? "heic"
+                : meta.format) !==
+            m.mime_type
+          )
+            fail(422, "mime");
+          const thumb = await image
+            .rotate()
+            .resize(480, 480, { fit: "inside" })
+            .webp()
+            .toBuffer()
+            .catch(() => fail(422, "decode"));
+          const existing = b.media.find(
+            (x) => x.ready && x.sha256 === m.sha256 && x.kind === m.kind,
+          );
+          if (existing) {
+            m.alias = existing.id;
+            if (!existing.dates.includes(m.journal_date))
+              existing.dates.push(m.journal_date);
+            if (!existing.actors.includes(actor)) existing.actors.push(actor);
+          } else {
+            await put(id, buf, m.mime_type);
+            await put(id + "-thumb", thumb, "image/webp");
+            m.ready = true;
+          }
+          await remove("staging-" + m.upload_id);
+          b.days[m.journal_date] ??= blank();
+          return json({ media_id: m.alias || id, deduplicated: !!existing });
+        }
+        if (!m.ready) fail(404, "missing");
+        if (get && op === "access") {
+          const thumb = q.has("thumb"),
+            key = id + (thumb ? "-thumb" : ""),
+            download = q.has("download");
+          if (!local)
+            return NextResponse.redirect(await accessURL(key, download), {
+              headers: { "Cache-Control": "private,no-store" },
+            });
+          return new Response(new Uint8Array(await read(key)), {
+            headers: {
+              "Content-Type": thumb ? "image/webp" : m.mime_type,
+              "Cache-Control": "private,no-store",
+              "Content-Disposition": download
+                ? 'attachment; filename="' +
+                  id +
+                  "." +
+                  m.mime_type.split("/")[1] +
+                  '"'
+                : "inline",
+            },
+          });
+        }
+        if (method === "DELETE") {
+          await confirm();
+          await remove(id);
+          await remove(id + "-thumb");
+          b.media = b.media.filter((x) => x.id !== id && x.alias !== id);
+          for (const a of Object.values(b.days)) {
+            a.comics = a.comics.filter((c) => c.media_id !== id);
+            for (const e of a.events)
+              if (e.media.includes(id)) {
+                e.media = e.media.filter((x) => x !== id);
+                a.revision++;
+              }
+          }
+          for (const c of b.characters)
+            c.reference_media_ids = c.reference_media_ids.filter(
+              (x: string) => x !== id,
+            );
+          b.audit.push({ id, now });
+          return json({ ok: true });
+        }
+      }
+      return fail(404, "route");
+    });
+  } catch (e: any) {
+    const code =
+      e.safe ||
+      (e instanceof z.ZodError || e instanceof SyntaxError
+        ? "invalid"
+        : "unavailable");
+    return NextResponse.json(
+      { error: { code, message: code, request_id } },
+      {
+        status: e.safe ? e.status : code === "invalid" ? 400 : 503,
+        headers: { "Cache-Control": "no-store" },
+      },
+    );
+  }
+}
+export {
+  handle as GET,
+  handle as POST,
+  handle as PATCH,
+  handle as DELETE,
+  handle as PUT,
+};

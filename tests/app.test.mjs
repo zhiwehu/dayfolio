@@ -1,0 +1,293 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { mkdtemp, rm, readFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { randomUUID, createHash } from "node:crypto";
+import { setTimeout as wait } from "node:timers/promises";
+import sharp from "sharp";
+import { chromium } from "playwright";
+const port = String(40000 + Math.floor(Math.random() * 10000)),
+  origin = "http://127.0.0.1:" + port,
+  base = origin + "/api/v1/";
+const day = new Date(Date.now() + 28800000).toISOString().slice(0, 10),
+  path = "days/" + day;
+const digest = (b) => createHash("sha256").update(b).digest("hex");
+test("isolated local production server", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "df-check-"));
+  const child = spawn(process.execPath, ["scripts/local.mjs"], {
+    env: { ...process.env, DAYFOLIO_HOME: dir, PORT: port },
+    stdio: "inherit",
+  });
+  t.after(async () => {
+    child.kill("SIGTERM");
+    await wait(500);
+    await rm(dir, { recursive: true, force: true });
+  });
+  for (let i = 0; i < 100; i++) {
+    if (child.exitCode !== null) throw Error("start failed");
+    if (
+      await fetch(base + "health")
+        .then((r) => r.ok)
+        .catch(() => false)
+    )
+      break;
+    await wait(150);
+  }
+  const password = (await readFile(join(dir, "password.txt"), "utf8")).trim();
+  let owner = {},
+    agent = {},
+    eventId,
+    tokenId,
+    mid;
+  async function req(
+    url,
+    data,
+    headers = owner,
+    status = 200,
+    method = data ? "POST" : "GET",
+  ) {
+    const r = await fetch(base + url, {
+      method,
+      headers: { origin, "Content-Type": "application/json", ...headers },
+      body: JSON.stringify(data),
+    });
+    const result = await r.json();
+    assert.equal(
+      r.status,
+      status,
+      url + " " + r.status + " " + (result.error?.code || ""),
+    );
+    if (url === "login" && r.ok)
+      owner = { cookie: r.headers.get("set-cookie").split(";")[0] };
+    return result;
+  }
+  const get = (url, h = owner, status) => req(url, undefined, h, status);
+  await t.test("authentication, CSRF, anonymous and empty day", async () => {
+    await get(path, {}, 401);
+    await req("login", { password: randomUUID() }, {}, 401);
+    await req("login", { password });
+    await req(
+      "events",
+      {},
+      { ...owner, origin: "https://invalid.example" },
+      403,
+    );
+    assert.equal((await get(path)).events.length, 0);
+    assert.equal((await get("trends")).rows[0].water, null);
+    const auth = await req("tokens", {
+      name: "test",
+      days: 1,
+      scopes: [
+        "journal:write",
+        "media:write",
+        "journal:read-summary",
+        "journal:correct",
+      ],
+    });
+    agent = { authorization: "Bearer " + auth.token };
+    tokenId = auth.id;
+    await get(path, agent, 403);
+    await get(path + "/summary", agent, 403);
+    await get("export", agent, 403);
+  });
+  const e = {
+    journal_date: day,
+    source_system: "test",
+    source_type: "test",
+    external_event_id: randomUUID(),
+    precision: "reported",
+    raw_text: randomUUID(),
+    kind: "water",
+    payload: { volume_ml: Math.ceil(Math.random() * 500) },
+  };
+  const write = (data, key = randomUUID(), status = 200) =>
+    req("events", data, { ...agent, "Idempotency-Key": key }, status);
+  await t.test(
+    "strict payload, batch rollback, concurrency, idempotency, identity",
+    async () => {
+      await write([e, { ...e, payload: { kg: 1 } }], randomUUID(), 400);
+      await write({ ...e, owner_id: randomUUID() }, randomUUID(), 400);
+      assert.equal((await get(path)).events.length, 0);
+      const key = randomUUID(),
+        items = await Promise.all(
+          Array.from({ length: 4 }, () => write(e, key)),
+        );
+      eventId = items[0].event_id;
+      assert.equal(new Set(items.map((x) => x.event_id)).size, 1);
+      assert.equal((await write(e)).deduplicated, true);
+      await write({ ...e, raw_text: randomUUID() }, key, 409);
+      await write({ ...e, external_event_id: randomUUID() });
+      assert.equal(
+        (await get(path + "/summary", agent)).metrics.water,
+        e.payload.volume_ml * 2,
+      );
+    },
+  );
+  await t.test(
+    "revision conflicts, stale review and scoped correction",
+    async () => {
+      const review = {
+        source_revision: 2,
+        title: "",
+        reflection: "",
+        daily_summary: "",
+        next_steps: "",
+      };
+      await req(path + "/review", review, agent);
+      const url = "events/" + eventId,
+        patch = { expected_revision: 1, payload: { volume_ml: 1 } };
+      await req(url, patch, agent, 200, "PATCH");
+      await req(url, patch, agent, 409, "PATCH");
+      await req(url, {}, agent, 403, "DELETE");
+      await req(path + "/review", review, agent, 409);
+      const a = await get(path);
+      assert.notEqual(a.review.source_revision, a.revision);
+      assert.equal(
+        (await get("trends")).rows.at(-1).water,
+        1 + e.payload.volume_ml,
+      );
+      const read = await req("tokens", {
+        name: "test",
+        scopes: ["journal:read-summary"],
+        summary_dates: [day],
+        days: 1,
+      });
+      const h = { authorization: "Bearer " + read.token };
+      await get(path + "/summary", h);
+      await req("events", e, h, 403);
+      await get(path, h, 403);
+    },
+  );
+  await t.test(
+    "original bytes, duplicate, thumbnail, false MIME, bad hash, size, association",
+    async () => {
+      const buf = await sharp({
+        create: { width: 4, height: 4, channels: 3, background: "white" },
+      })
+        .png()
+        .toBuffer();
+      const meta = {
+        journal_date: day,
+        kind: "original_screenshot",
+        sha256: digest(buf),
+        source: "test",
+        filename: "test.png",
+        size: buf.length,
+        mime_type: "image/png",
+      };
+      await req("media/init", { ...meta, size: 20971521 }, agent, 400);
+      async function upload(info, status = 200) {
+        const m = await req("media/init", info, agent);
+        await get("media/" + m.media_id + "/access", owner, 404);
+        assert.equal(
+          (
+            await fetch(m.put_url, {
+              method: "PUT",
+              headers: { "content-type": info.mime_type },
+              body: buf,
+            })
+          ).status,
+          200,
+        );
+        const finish = () =>
+          req(
+            "media/" + m.media_id + "/complete",
+            { upload_id: m.upload_id },
+            agent,
+            status,
+          );
+        const result = await finish();
+        if (status === 200)
+          assert.equal((await finish()).media_id, result.media_id);
+        return result.media_id;
+      }
+      await upload({ ...meta, mime_type: "image/jpeg" }, 422);
+      await upload({ ...meta, sha256: digest("") }, 422);
+      mid = await upload(meta);
+      assert.equal(mid, await upload(meta));
+      const url = "media/" + mid + "/access";
+      await get(url, {}, 401);
+      await get(url, agent, 403);
+      const orig = await fetch(base + url + "?download", { headers: owner });
+      assert.equal(digest(Buffer.from(await orig.arrayBuffer())), meta.sha256);
+      assert.equal(
+        (await fetch(base + url + "?thumb", { headers: owner })).headers.get(
+          "content-type",
+        ),
+        "image/webp",
+      );
+      await req("events/" + eventId + "/media", { media_id: mid }, agent);
+      await get("export", owner, 400);
+      const backup = await get("export", {
+        ...owner,
+        "X-Confirm-Export": "yes",
+      });
+      assert.equal(backup.manifest[0].linked_event_ids[0], eventId);
+    },
+  );
+  await t.test("revocation, reauthentication and actual removal", async () => {
+    await req("tokens/" + tokenId, {}, owner, 200, "DELETE");
+    await get(path + "/summary", agent, 401);
+    await req(
+      "media/" + mid,
+      { confirm: true, password: randomUUID() },
+      owner,
+      401,
+      "DELETE",
+    );
+    await req(
+      "media/" + mid,
+      { confirm: true, password },
+      owner,
+      200,
+      "DELETE",
+    );
+    await get("media/" + mid + "/access", owner, 404);
+    await assert.rejects(readFile(join(dir, mid)), { code: "ENOENT" });
+    await req(
+      "events/" + eventId,
+      { confirm: true, password },
+      owner,
+      200,
+      "DELETE",
+    );
+    await req("logout", {});
+    await get(path, owner, 401);
+  });
+  await t.test(
+    "login, manual write, calendar, trends and narrow screens",
+    async () => {
+      const browser = await chromium.launch();
+      try {
+        const page = await browser.newPage();
+        page.setDefaultTimeout(8000);
+        await page.goto(origin + "/journal");
+        await page.locator("input[type=password]").fill(password);
+        await page.getByText("登录", { exact: true }).click();
+        await page.getByText("记一笔", { exact: true }).click();
+        await page.locator("dialog textarea").fill("UI test");
+        await page.getByText("保存记录").click();
+        await page.getByText("UI test").waitFor();
+        for (const width of [1440, 390, 320]) {
+          await page.setViewportSize({ width, height: 844 });
+          assert.equal(
+            await page.evaluate(() => document.documentElement.scrollWidth),
+            width,
+          );
+          await page.getByLabel("日历").click();
+          await page.keyboard.press("Escape");
+        }
+        await page.getByText("趋势", { exact: true }).click();
+        await page.locator(".charts").waitFor();
+        assert.equal(
+          await page.evaluate(() => document.documentElement.scrollWidth),
+          320,
+        );
+      } finally {
+        await browser.close();
+      }
+    },
+  );
+});
