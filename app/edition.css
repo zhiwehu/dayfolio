@@ -2666,3 +2666,99 @@ dialog {
   background: var(--wash);
   border-color: var(--green);
 }
+
+/* A short, calm pairing checklist rather than an oversized refresh panel. */
+.pairing-waiting {
+  gap: 16px;
+  padding: 17px;
+}
+.pairing-wait-title {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr);
+  gap: 10px;
+  align-items: center;
+}
+.pairing-wait-title small {
+  display: block;
+  margin-top: 3px;
+}
+.pairing-wait-step {
+  display: grid;
+  grid-template-columns: 25px minmax(0, 1fr);
+  gap: 10px;
+  align-items: start;
+  padding-top: 13px;
+  border-top: 1px dashed var(--line);
+}
+.pairing-wait-step > div {
+  min-width: 0;
+  display: grid;
+  gap: 7px;
+}
+.pairing-wait-step p {
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--dim);
+}
+.pairing-wait-step .copy-action button {
+  width: auto;
+  min-height: 40px;
+  padding: 6px 13px;
+  color: var(--green);
+  background: var(--paper);
+}
+.pairing-wait-status {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) 36px;
+  gap: 8px;
+  align-items: center;
+  background: var(--wash);
+  border-radius: 12px;
+  color: var(--green);
+  padding: 5px 7px 5px 10px;
+  font-size: 12px;
+}
+.pairing-wait-status svg {
+  width: 15px;
+  height: 15px;
+}
+.pairing-wait-status button {
+  min-height: 36px;
+  min-width: 36px;
+  padding: 7px;
+  background: transparent;
+  color: var(--green);
+}
+.pairing-wait-help {
+  font-size: 12px;
+}
+.pairing-wait-help button {
+  color: var(--green);
+  background: transparent;
+  padding: 5px 0;
+  justify-content: flex-start;
+}
+.pairing-wait-help p {
+  color: var(--dim);
+  line-height: 1.6;
+}
+.pairing-waiting .pairing-back {
+  justify-self: start;
+  min-height: 40px;
+  background: transparent;
+  padding: 5px 0;
+  color: var(--dim);
+}
+.pairing-back svg {
+  width: 16px;
+  height: 16px;
+}
+@media (max-width: 380px) {
+  .pairing-waiting {
+    padding: 12px;
+    gap: 12px;
+  }
+  .pairing-wait-step {
+    gap: 7px;
+  }
+}
