@@ -34,3 +34,7 @@ private/
 !public/dayfolio.png
 
 !skills/dayfolio/SKILL.md
+
+!Dockerfile
+!compose.yaml
+!.dockerignore

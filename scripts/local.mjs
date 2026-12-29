@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { resolve, join } from "node:path";
 import { spawn } from "node:child_process";
@@ -26,6 +26,13 @@ const password = readFileSync(file, "utf8").trim();
 if (password.length < 12) throw Error("本地密码至少 12 位");
 const port = process.env.PORT || "3000",
   origin = "http://127.0.0.1:" + port;
+const container = process.env.DAYFOLIO_CONTAINER === "1";
+// Only the Docker container explicitly widens its internal listener. Compose publishes
+// it on the host loopback; the ordinary local launcher remains loopback-only.
+if (container && (process.platform !== "linux" || !existsSync("/.dockerenv")))
+  throw Error("DAYFOLIO_CONTAINER 只允许在 Docker 容器中使用");
+if (!/^\d+$/.test(port) || Number(port) < 1024 || Number(port) > 65535)
+  throw Error("PORT 需要在 1024–65535 范围内");
 console.log(
   "本机访问",
   origin,
@@ -40,7 +47,7 @@ const child = spawn(
     process.argv.includes("--dev") ? "dev" : "start",
     ...(process.argv.includes("--dev") ? ["--webpack"] : []),
     "-H",
-    "127.0.0.1",
+    container ? "0.0.0.0" : "127.0.0.1",
     "-p",
     port,
   ],

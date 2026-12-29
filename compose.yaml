@@ -1,0 +1,30 @@
+# A single-user, loopback-only local installation. No cloud credentials are needed.
+services:
+  dayfolio:
+    build: .
+    init: true
+    restart: unless-stopped
+    environment:
+      PORT: "${DAYFOLIO_PORT:-3000}"
+      DAYFOLIO_CONTAINER: "1"
+      DAYFOLIO_HOME: /data
+    ports:
+      - "127.0.0.1:${DAYFOLIO_PORT:-3000}:${DAYFOLIO_PORT:-3000}"
+    volumes:
+      - dayfolio_data:/data
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:'+process.env.PORT+'/api/v1/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+volumes:
+  dayfolio_data:

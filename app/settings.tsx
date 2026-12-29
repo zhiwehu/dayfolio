@@ -70,6 +70,7 @@ export default function Settings({
           <Connection
             tokens={s.tokens}
             agentScript={s.agentScript}
+            agentContainer={s.agentContainer}
             refresh={refresh}
           />
           {s.receipts.length > 0 && (

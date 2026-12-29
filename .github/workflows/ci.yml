@@ -18,3 +18,17 @@ jobs:
       - run: npm run check
       - run: npm run build
       - run: npm test
+
+  docker-quickstart:
+    runs-on: ubuntu-24.04
+    env:
+      DAYFOLIO_PORT: 35871
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: docker compose -p dayfolio-oss-smoke-ci up --build -d --wait
+      - run: node scripts/docker-smoke.mjs dayfolio-oss-smoke-ci
+      - if: always()
+        run: docker compose -p dayfolio-oss-smoke-ci down -v

@@ -75,10 +75,12 @@ function Prompt({ text, label }: { text: string; label: string }) {
 export default function Connection({
   tokens,
   agentScript,
+  agentContainer,
   refresh,
 }: {
   tokens: Grant[];
   agentScript?: string;
+  agentContainer?: boolean;
   refresh: () => Promise<void>;
 }) {
   const skill = location.origin + "/skill.md";
@@ -318,15 +320,28 @@ export default function Connection({
                 服务。
               </p>
             )}
-            <p>
-              添加本地 stdio MCP，命令 <code>node</code>，参数{" "}
-              {agentScript ? (
-                <code>{agentScript}</code>
-              ) : (
-                "项目中 scripts/agent.mjs 的绝对路径"
-              )}
-              。
-            </p>
+            {agentContainer ? (
+              <p>
+                Docker 用户可使用本机 HTTP API，无需额外安装 Node。支持 MCP
+                的客户端也可启动{" "}
+                <code>
+                  docker compose -f &lt;项目路径&gt;/compose.yaml exec -T -e
+                  DAYFOLIO_URL -e DAYFOLIO_TOKEN dayfolio node
+                  /app/scripts/agent.mjs
+                </code>
+                。
+              </p>
+            ) : (
+              <p>
+                添加本地 stdio MCP，命令 <code>node</code>，参数{" "}
+                {agentScript ? (
+                  <code>{agentScript}</code>
+                ) : (
+                  "项目中 scripts/agent.mjs 的绝对路径"
+                )}
+                。
+              </p>
+            )}
             <p>
               环境变量 DAYFOLIO_URL 填 <code>{location.origin}</code>
               ，DAYFOLIO_TOKEN

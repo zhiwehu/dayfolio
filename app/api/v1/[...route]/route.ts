@@ -324,7 +324,11 @@ async function handle(r: NextRequest) {
           local,
           email: identity?.email,
           pendingEmail: identity?.pending,
-          agentScript: local ? process.cwd() + "/scripts/agent.mjs" : undefined,
+          agentContainer: local && process.env.DAYFOLIO_CONTAINER === "1",
+          agentScript:
+            local && process.env.DAYFOLIO_CONTAINER !== "1"
+              ? process.cwd() + "/scripts/agent.mjs"
+              : undefined,
           receipts: dates
             .map((date) => ({ date, ...sync(date) }))
             .filter((x) => x.count || x.pending)

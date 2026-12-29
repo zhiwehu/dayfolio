@@ -2,14 +2,20 @@
 
 [返回首页](../README.md) · [连接智能体](agent.md)
 
+## Docker 本地快速部署（推荐）
+
+安装 Docker 与 Compose，在仓库根目录运行 `docker compose up --build -d`。访问 [http://127.0.0.1:3000](http://127.0.0.1:3000)，用 `docker compose exec -T dayfolio node scripts/initial-password.mjs` 查看初始随机密码（仅在自己的终端执行，不要转发密码）。
+
+不需要创建任何云账号，也不需要 Node.js。构建阶段会获取官方 Node 镜像及锁定版本的依赖。默认绑定主机回环地址，容器以非 root 用户运行；绝不把端口改成 0.0.0.0 对外开放，也不要把 Docker socket 挂进容器。可通过 DAYFOLIO_PORT 更换端口，容器与宿主机端口保持相同。
+
+手账及密码文件均在独立命名卷 `dayfolio_data` 内。正常升级使用 `git pull && docker compose up --build -d`；`docker compose down` 保留存储卷，**不要运行 `docker compose down -v`**，除非确认删除全部本地手账数据。建议通过设置页完整备份到加密磁盘。不同 Compose 项目的独立命名卷不自动共享数据。远程访问需要独立安全部署方案；不要直接暴露本地服务。
+
 ## 本机启动
 
 Node.js 22.22 或兼容版本，npm。无需云账号、模型、云数据库或容器。
 
 ```sh
-npm ci
-npm run build
-npm run local
+npm run quickstart
 ```
 
 打开 [本机手账](http://127.0.0.1:3000)。首次自动建立 ~/.dayfolio，密码在该目录 password.txt。目录权限 700，文件 600。可在「个人设置 → 登录与安全」修改密码，至少 12 位。更改后，原文件只保存加盐哈希。请在密码管理器中保存自设密码。修改后所有手账会话失效，智能体授权单独管理。不要将目录同步到公共云盘。开发热更新可用 npm run dev。改变端口或存储目录时用 PORT 和 DAYFOLIO_HOME。仅限回环地址。每个目录同时运行一个进程。主机休眠期间无法收取外部请求。
@@ -88,6 +94,8 @@ DAYFOLIO_HOME="$NEW_HOME" PORT=3100 npm run local
 恢复至全新目录后重新生成本地登录密码、重新授权智能体。生产完整定期快照与灾难恢复流程仍需独立设计和确认。勿将备份、原图、密钥或真实日志写入代码仓库。
 
 ## 生产部署与重新部署
+
+这是可选的进阶模式，仅在需要手机外网访问或电脑关机后继续接收远程智能体的记录时使用。普通本地用户无需配置下列云服务。
 
 连接池使用 Supabase 私有根证书时，将 [Supabase 根证书](https://supabase-downloads.s3-ap-southeast-1.amazonaws.com/prod/ssl/prod-ca-2021.crt) 的完整 PEM 文本（保留换行）填入服务端环境变量 `SUPABASE_DB_CA`。未设置时使用系统默认信任链。两种配置均校验证书及主机名。
 
