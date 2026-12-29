@@ -193,6 +193,40 @@ type Photo = {
   captured_at?: string;
   source: string;
 };
+function ComicArtwork({
+  mediaId,
+  onOpen,
+}: {
+  mediaId: string;
+  onOpen: () => void;
+}) {
+  const [status, setStatus] = state<"loading" | "ready" | "error">("loading");
+  const imageUrl = src(mediaId);
+  return (
+    <button aria-label="放大漫画" className="art comic-art" onClick={onOpen}>
+      {status !== "ready" && (
+        <span className="comic-loading" role="status">
+          <PawPrint aria-hidden="true" />
+          {status === "error" ? "漫画暂时无法加载" : "漫画正在加载…"}
+        </span>
+      )}
+      <img
+        fetchPriority="high"
+        alt="今日漫画"
+        src={imageUrl}
+        srcSet={imageUrl + "?thumb 480w, " + imageUrl + " 1440w"}
+        sizes="(max-width: 700px) 95vw, 720px"
+        ref={(element) => {
+          if (element?.complete && element.naturalWidth) setStatus("ready");
+        }}
+        onLoad={() => setStatus("ready")}
+        onError={() => setStatus("error")}
+        className={status === "ready" ? "loaded" : ""}
+      />
+      <Expand />
+    </button>
+  );
+}
 function stamp(e: Entry) {
   return (
     clock(displayTime(e)) + (!e.occurred_at && e.received_at ? " 记录时间" : "")
@@ -1089,25 +1123,11 @@ export default function Journal({
                   <div className="plate">
                     <div className="print">
                       {comic ? (
-                        <button
-                          aria-label="放大漫画"
-                          className="art"
-                          onClick={() => open(comic.media_id)}
-                        >
-                          <img
-                            fetchPriority="high"
-                            alt="今日漫画"
-                            src={src(comic.media_id)}
-                            srcSet={
-                              src(comic.media_id) +
-                              "?thumb 480w, " +
-                              src(comic.media_id) +
-                              " 1440w"
-                            }
-                            sizes="(max-width: 700px) 95vw, 720px"
-                          />
-                          <Expand />
-                        </button>
+                        <ComicArtwork
+                          key={comic.media_id}
+                          mediaId={comic.media_id}
+                          onOpen={() => open(comic.media_id)}
+                        />
                       ) : (
                         <Landscape
                           events={events}

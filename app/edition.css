@@ -2818,3 +2818,48 @@ dialog {
   color: var(--green);
   flex: none;
 }
+
+/* The illustration slot exists before either the thumbnail or original loads.
+   Use a stable portrait frame and contain any image aspect ratio within it. */
+.print .comic-art {
+  aspect-ratio: 4 / 5;
+  max-height: 68vh;
+  background: #f4f0e7;
+  display: grid;
+  place-items: center;
+}
+.print .comic-art img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  object-fit: contain;
+  opacity: 0;
+}
+.print .comic-art img.loaded {
+  opacity: 1;
+}
+.comic-loading {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  color: var(--dim);
+  font-size: 14px;
+  line-height: 1.5;
+}
+.print .comic-art .comic-loading svg {
+  position: static;
+  padding: 0;
+  background: none;
+  border: 0;
+  width: 30px;
+  height: 30px;
+  opacity: 0.65;
+}
+@media (max-width: 810px) {
+  .print .comic-art {
+    max-height: 50vh;
+  }
+}
