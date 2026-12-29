@@ -4,8 +4,11 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import { writeFile } from "node:fs/promises";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
-import { mkdtemp, rm, readFile } from "node:fs/promises";
+import { spawn, execFile } from "node:child_process";
+import { promisify } from "node:util";
+import { unzipSync, strFromU8 } from "fflate";
+import { verify, restore } from "../scripts/snapshot.mjs";
+import { mkdtemp, rm, readFile, readdir, mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomUUID, createHash } from "node:crypto";
@@ -122,6 +125,17 @@ test("isolated local production server", async (t) => {
         [1, 2, 2, 2, 2, 2, 2, 2, 1],
       );
       await req("goals", base, agent, 403);
+      await req(
+        "goals",
+        [
+          { kind: "sleep", value: 28800 },
+          { kind: "strength", value: 0.5 },
+        ],
+        owner,
+        400,
+      );
+      assert.equal((await get("settings")).currentGoals.sleep, undefined);
+      await req("goals", { kind: "meditation", value: 600 });
     },
   );
   await t.test("concurrent named grants and revocation", async () => {
@@ -165,6 +179,14 @@ test("isolated local production server", async (t) => {
           Array.from({ length: 4 }, () => write(e, key)),
         );
       eventId = items[0].event_id;
+      for (const item of items)
+        assert.deepEqual(item.goal_progress.water, {
+          actual: e.payload.volume_ml,
+          target: 1,
+          unit: "mL",
+          difference: e.payload.volume_ml - 1,
+          status: "met",
+        });
       assert.equal((await get(path)).events[0].received_at, undefined);
       assert.equal(new Set(items.map((x) => x.event_id)).size, 1);
       assert.equal((await write(e)).deduplicated, true);
@@ -278,6 +300,71 @@ test("isolated local production server", async (t) => {
       assert.equal(backup.manifest[0].linked_event_ids[0], eventId);
     },
   );
+  await t.test(
+    "complete backup is owner-only, reauthenticated, read-only and restorable",
+    async () => {
+      const credentials = { confirm: true, password };
+      await req("backup/full", credentials, {}, 401);
+      await req("backup/full", credentials, agent, 403);
+      await req(
+        "backup/full",
+        credentials,
+        { ...owner, origin: "https://invalid.example" },
+        403,
+      );
+      await req("backup/full", { password }, owner, 400);
+      await req(
+        "backup/full",
+        { ...credentials, password: randomUUID() },
+        owner,
+        401,
+      );
+      const before = await readFile(join(dir, "book.json"));
+      const m = await req("backup/full", credentials);
+      assert.equal(m.schema_version, 1);
+      assert(m.book.history.length > 0);
+      assert(
+        m.book.days[day].events.some(
+          (e) => e.id === eventId && e.media.includes(mid),
+        ),
+      );
+      assert.deepEqual(m.book.tokens, []);
+      assert.deepEqual(m.book.sessions, []);
+      assert(
+        m.book.media.every((x) => !("upload_id" in x) && !("expires" in x)),
+      );
+      assert.equal(m.files.length, 2);
+      assert(!JSON.stringify(m).includes(agent.authorization.slice(7)));
+      assert.deepEqual(await readFile(join(dir, "book.json")), before);
+      const backupRoot = join(dir, "full-backup-cli");
+      await promisify(execFile)(
+        process.execPath,
+        ["scripts/full-backup.mjs", backupRoot, "--confirm"],
+        {
+          env: {
+            ...process.env,
+            DAYFOLIO_URL: origin,
+            DAYFOLIO_PASSWORD: password,
+          },
+          timeout: 30000,
+        },
+      );
+      const [name] = await readdir(join(backupRoot, "snapshots"));
+      const source = join(backupRoot, "snapshots", name),
+        destination = join(dir, "full-backup-restored");
+      const b = await verify(source);
+      assert.deepEqual(b, m.book);
+      await restore(source, destination);
+      assert.deepEqual(
+        await readFile(join(destination, mid)),
+        await readFile(join(dir, mid)),
+      );
+      assert.deepEqual(
+        await readFile(join(destination, mid + "-thumb")),
+        await readFile(join(dir, mid + "-thumb")),
+      );
+    },
+  );
   await t.test("revocation, reauthentication and actual removal", async () => {
     await req("tokens/" + tokenId, {}, owner, 200, "DELETE");
     await get(path + "/summary", agent, 401);
@@ -314,10 +401,19 @@ test("isolated local production server", async (t) => {
       try {
         const page = await browser.newPage();
         page.setDefaultTimeout(8000);
+        let dayRequests = 0;
+        page.on("request", (request) => {
+          if (request.url().startsWith(base + "days/")) dayRequests++;
+        });
         await page.goto(origin + "/journal");
         await page.locator("input[type=password]").fill(password);
         await page.getByText("登录", { exact: true }).click();
         await page.locator(".folio").waitFor();
+        assert.equal(
+          dayRequests,
+          0,
+          "initial journal should come from the authenticated page request",
+        );
         assert.equal(
           await page.locator("textarea,input[type=file]").count(),
           0,
@@ -363,6 +459,7 @@ test("isolated local production server", async (t) => {
             ],
           };
           const r = await invoke("record_message", input);
+          assert.equal(r.goal_progress.meditation.target, 600);
           const eid = r.results[0].event_id;
           assert.equal(
             (await invoke("record_message", input)).results[0].event_id,
@@ -386,6 +483,10 @@ test("isolated local production server", async (t) => {
               .media.includes(image.media_id),
           );
           const summary = await invoke("check_day", { journal_date: day });
+          assert.equal(summary.goals.meditation, 600);
+          assert.equal(summary.goal_progress.meditation.status, "unrecorded");
+          assert.equal(summary.goal_progress.meditation.difference, null);
+          assert.match(summary.review_brief, /goal_progress/);
           assert.match(summary.comic_brief, /成年男性/);
           assert.equal(summary.events.length, 1);
           await invoke("write_review", {
@@ -453,10 +554,14 @@ test("isolated local production server", async (t) => {
           await page.keyboard.press("Escape");
         }
         assert.equal(await page.locator(".sync").innerText(), "已同步");
-        await page.getByLabel("个人菜单").click();
-        await page.getByText("设置 · 目标与连接").click();
+        await page.getByLabel("个人设置").click();
+        assert.equal(await page.locator("dialog").count(), 0);
         await page.locator("#connection").waitFor();
         assert.equal(await page.locator(".sync").count(), 0);
+        await page.goBack();
+        await page.locator(".folio").waitFor();
+        await page.goForward();
+        await page.locator("#connection").waitFor();
         const issue = page.getByText("授权对话助手 · 30 天", { exact: true });
         const before = (await get("settings")).tokens.length;
         await issue.click();
@@ -475,21 +580,156 @@ test("isolated local production server", async (t) => {
           await page.evaluate(() => document.documentElement.scrollWidth),
           320,
         );
-        await page.getByText("自定义", { exact: true }).click();
-        await page.getByLabel("持续天数").fill("14");
+        assert.equal(
+          await page.locator(".target-sheet input[type=date]").count(),
+          0,
+        );
+        await page.getByLabel("冥想目标值").fill("15");
         await page.getByLabel("体重目标值").fill("60");
         await page.getByText("保存目标").click();
-        await page.getByRole("status").waitFor();
+        await page.getByText("目标已保存", { exact: true }).waitFor();
         assert.equal(
           await page.evaluate(() => document.documentElement.scrollWidth),
           320,
         );
         const settings = await get("settings");
-        const goal = settings.goals.at(-1);
-        assert.equal(
-          Date.parse(goal.until) - Date.parse(goal.date),
-          13 * 86400000,
+        assert.equal(settings.currentGoals.weight, 60);
+        assert.equal(settings.currentGoals.meditation, 900);
+        assert.equal(settings.goals.at(-1).until, undefined);
+        assert.equal(settings.goals.at(-1).date, day);
+        await page.getByText("自动记录与目标对照", { exact: true }).click();
+        await page.getByText("复制自动记录指令").waitFor();
+        // Download a real browser-generated backup archive and verify every file.
+        const backup = page.locator(".full-backup");
+        await backup.getByLabel("备份密码").fill(password);
+        const downloadWait = page.waitForEvent("download");
+        await backup.getByRole("button", { name: "下载完整备份 ZIP" }).click();
+        const download = await downloadWait;
+        assert(download.suggestedFilename().endsWith(".zip"));
+        const entries = unzipSync(
+          new Uint8Array(await readFile(await download.path())),
         );
+        const sums = JSON.parse(strFromU8(entries["checksums.json"]));
+        const manifest = JSON.parse(strFromU8(entries["book.json"]));
+        const current = JSON.parse(
+          await readFile(join(dir, "book.json"), "utf8"),
+        );
+        assert.deepEqual(manifest.history, current.history);
+        assert.deepEqual(manifest.periods, current.periods);
+        assert(manifest.periods.length > 0);
+        assert.deepEqual(manifest.tokens, []);
+        assert.deepEqual(manifest.sessions, []);
+        assert(manifest.days[day].comics.length);
+        assert.deepEqual(
+          Object.keys(entries).sort(),
+          ["checksums.json", ...Object.keys(sums)].sort(),
+        );
+        for (const [name, digestExpected] of Object.entries(sums)) {
+          assert.equal(digest(entries[name]), digestExpected);
+        }
+        const target = join(dir, "browser-backup-zip");
+        await mkdir(target, { mode: 0o700 });
+        for (const [name, bytes] of Object.entries(entries)) {
+          assert(
+            /^(book\.json|checksums\.json|[a-f0-9-]{36}(-thumb)?)$/.test(name),
+          );
+          await writeFile(join(target, name), bytes, { mode: 0o600 });
+        }
+        await verify(target);
+        const restored = join(dir, "browser-backup-restored");
+        await restore(target, restored);
+        for (const m of manifest.media.filter((x) => x.ready)) {
+          assert.deepEqual(
+            await readFile(join(restored, m.id)),
+            await readFile(join(dir, m.id)),
+          );
+          assert.deepEqual(
+            await readFile(join(restored, m.id + "-thumb")),
+            await readFile(join(dir, m.id + "-thumb")),
+          );
+        }
+        // Boot the recovered journal in a fresh isolated port and verify it can
+        // actually authenticate, browse records, and retrieve original media.
+        const restoredPort = String(51000 + Math.floor(Math.random() * 9000));
+        const restoredOrigin = "http://127.0.0.1:" + restoredPort;
+        const restoredServer = spawn(process.execPath, ["scripts/local.mjs"], {
+          env: {
+            ...process.env,
+            DAYFOLIO_HOME: restored,
+            DAYFOLIO_DEMO: "1",
+            PORT: restoredPort,
+          },
+          stdio: "ignore",
+        });
+        try {
+          let healthy = false;
+          for (let i = 0; i < 100; i++) {
+            if (
+              await fetch(restoredOrigin + "/api/v1/health")
+                .then((r) => r.ok)
+                .catch(() => false)
+            ) {
+              healthy = true;
+              break;
+            }
+            await wait(100);
+          }
+          assert(healthy);
+          const newPassword = (
+            await readFile(join(restored, "password.txt"), "utf8")
+          ).trim();
+          assert.notEqual(newPassword, password);
+          const signedIn = await fetch(restoredOrigin + "/api/v1/login", {
+            method: "POST",
+            headers: {
+              origin: restoredOrigin,
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({ password: newPassword }),
+          });
+          assert.equal(signedIn.status, 200);
+          const cookie = signedIn.headers.get("set-cookie").split(";")[0];
+          const recovered = await (
+            await fetch(restoredOrigin + "/api/v1/days/" + day, {
+              headers: { cookie },
+            })
+          ).json();
+          assert.deepEqual(recovered.events, manifest.days[day].events);
+          assert.deepEqual(recovered.comics, manifest.days[day].comics);
+          const ready = manifest.media.find((x) => x.ready);
+          const original = await fetch(
+            restoredOrigin + "/api/v1/media/" + ready.id + "/access",
+            { headers: { cookie } },
+          );
+          assert.equal(original.status, 200);
+          assert.equal(
+            digest(Buffer.from(await original.arrayBuffer())),
+            ready.sha256,
+          );
+        } finally {
+          restoredServer.kill("SIGTERM");
+          await wait(500);
+        }
+        assert.equal(
+          await page.evaluate(() => document.documentElement.scrollWidth),
+          320,
+        );
+        // A failed media download must not emit a partial archive.
+        let downloads = 0;
+        const onDownload = () => downloads++;
+        page.on("download", onDownload);
+        await page.route("**/api/v1/media/*/access*", (route) =>
+          route.fulfill({ status: 503, body: "unavailable" }),
+        );
+        await backup.getByLabel("备份密码").fill(password);
+        await backup.getByRole("button", { name: "下载完整备份 ZIP" }).click();
+        await backup
+          .getByRole("status")
+          .filter({ hasText: "未保存不完整的备份" })
+          .waitFor();
+        assert.equal(downloads, 0);
+        await page.unroute("**/api/v1/media/*/access*");
+        page.off("download", onDownload);
         await page.getByText("趋势", { exact: true }).click();
         await page.locator(".charts").waitFor();
         assert.equal(await page.locator(".sync").count(), 0);

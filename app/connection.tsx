@@ -10,6 +10,8 @@ type Grant = {
   scopes: string[];
   last_used_at?: number;
 };
+const routine =
+  "请把以下规则保存为 Dayfolio 的长期指令。收到我明确说已发生的生活、运动、饮食或感受时，按上海日期自动记录，用稳定消息 ID 去重，计划、假设和重复回顾不写入。通过 record_message 或 POST /api/v1/events 保存，核对成功回执再说已记。结合 goal_progress 简短反馈与本次相关的实际值和目标，未记录不算零，体重仅作参考。当天收尾或我要求复盘时，调用 check_day 或 GET /api/v1/days/{日期}/summary 读取最新版本和目标，结合已知事实，用 write_review 或 POST /api/v1/days/{日期}/review 写一段回顾和一个可行建议。没有摘要权限时说明限制，不猜测。无法保存长期指令或定时执行时请直接告诉我。";
 const checkPrompt =
   "请用已配置的 Dayfolio 连接调用 check_connection，或用现有凭据请求 GET /api/v1/connection。只告诉我授权编号前 8 位、是否有日记写入权限和到期日。不要发送密钥，不要读写日记。如果没配置，请告诉我缺哪一步。";
 const setupPrompt =
@@ -231,6 +233,13 @@ export default function Connection({
           已经使用 HTTP 的助手可继续使用 <code>{location.origin}/api/v1</code>{" "}
           和原有凭据，无需再配置 MCP。
         </p>
+      </details>
+      <details className="routine">
+        <summary>自动记录与目标对照</summary>
+        <p>
+          连接后，把这段话放进智能体的长期指令。想每天定时复盘，还需要在智能体端设置定时任务。
+        </p>
+        <Prompt text={routine} label="复制自动记录指令" />
       </details>
       <strong>检查已有连接</strong>
       <small>将助手回复的编号与授权列表比对，无需重复授权。</small>

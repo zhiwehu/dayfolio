@@ -1,4 +1,6 @@
+import { journalView } from "../../../../lib/journal-view";
 import { NextRequest, NextResponse } from "next/server";
+import { fullBackupManifest } from "../../../../lib/full-backup";
 import { randomBytes, randomUUID as uuid } from "node:crypto";
 import sharp from "sharp";
 import { z } from "zod";
@@ -65,10 +67,15 @@ async function handle(r: NextRequest) {
     const k =
       Math.floor(Date.now() / 60000) +
       ":" +
-      (p === "login" ? "login" : hash(bearer || cookie));
+      (p === "login"
+        ? "login"
+        : path === "backup/full"
+          ? "backup-reauth"
+          : hash(bearer || cookie));
     if (rate.size > 2000) rate.clear();
     rate.set(k, (rate.get(k) || 0) + 1);
-    if (rate.get(k)! > (p === "login" ? 12 : 300)) fail(429, "rate");
+    if (rate.get(k)! > (p === "login" || path === "backup/full" ? 12 : 300))
+      fail(429, "rate");
     if (
       Number(r.headers.get("content-length")) >
       (method === "PUT" ? max : 512000)
@@ -94,7 +101,7 @@ async function handle(r: NextRequest) {
       !get && method !== "PUT"
         ? JSON.parse((await body(512000)).toString() || "{}")
         : {};
-    return await transaction(!get, async (b) => {
+    return await transaction(!get && path !== "backup/full", async (b) => {
       const now = Date.now();
       if (post && path === "login") {
         const { email, password } = z
@@ -160,6 +167,21 @@ async function handle(r: NextRequest) {
           z.string().parse(input.password),
         );
       };
+      if (post && path === "backup/full") {
+        await confirm();
+        let manifest;
+        try {
+          manifest = fullBackupManifest(b);
+        } catch {
+          fail(422, "backup_integrity");
+        }
+        return new Response(new Blob([JSON.stringify(manifest)]).stream(), {
+          headers: {
+            "Content-Type": "application/json; charset=utf-8",
+            "Cache-Control": "private, no-store",
+          },
+        });
+      }
       if (post && path === "logout") {
         allow();
         b.sessions = b.sessions.filter((s) => s.id !== hash(cookie));
@@ -168,66 +190,48 @@ async function handle(r: NextRequest) {
         return out;
       }
       if (token && !get) token.last_used_at = now;
-      const sync = (d: string) => {
-        const events = (b.days[d]?.events || []).filter(
-          (e: any) => e.actor && e.actor !== "owner",
-        );
-        const pending = b.media.filter(
-          (m) =>
-            m.journal_date === d &&
-            !m.ready &&
-            !m.alias &&
-            m.expires < now &&
-            !b.media.some(
-              (x) => x.ready && x.sha256 === m.sha256 && x.dates.includes(d),
-            ),
-        ).length;
-        return {
-          count: events.length,
-          pending,
-          lastReceived: events
-            .flatMap((e) => (e.received_at ? [e.received_at] : []))
-            .sort((a, b) => Date.parse(a) - Date.parse(b))
-            .at(-1),
+      const { sync, dates, info, goals, dayView } = journalView(b, now);
+      const progress = (
+        day: string,
+        metrics = aggregate(b.days[day] || blank()),
+      ) => {
+        const units = {
+          water: "mL",
+          weight: "kg",
+          sleep: "s",
+          aerobic: "s",
+          strength: "sessions",
+          meditation: "s",
         };
-      };
-      const dates = Object.keys(b.days)
-        .filter((d) => {
-          const a = b.days[d];
-          return (
-            a.events.length ||
-            a.review ||
-            a.comics.length ||
-            b.media.some(
-              (m) =>
-                m.ready && m.kind !== "avatar_reference" && m.dates.includes(d),
-            )
-          );
-        })
-        .sort();
-      const info = (m: any) => ({
-        id: m.id,
-        kind: m.kind,
-        filename: m.filename,
-        mime_type: m.mime_type,
-        size: m.size,
-        sha256: m.sha256,
-        source: m.source,
-        captured_at: m.captured_at,
-        received_at: m.received_at,
-      });
-      const goals = (d: string) =>
-        Object.fromEntries(
-          b.goals
-            .filter(
-              (g) =>
-                !["walk", "walking", "reading"].includes(g.kind) &&
-                g.date <= d &&
-                (!g.until || d <= g.until),
-            )
-            .sort((a, c) => a.date.localeCompare(c.date))
-            .map((g) => [g.kind, g.value]),
+        const targets = goals(day);
+        return Object.fromEntries(
+          (Object.keys(units) as (keyof typeof units)[])
+            .filter((k) => targets[k] != null)
+            .map((k) => {
+              const actual = metrics[k],
+                target = targets[k];
+              const difference =
+                actual == null ? null : Number((actual - target).toFixed(6));
+              return [
+                k,
+                {
+                  actual,
+                  target,
+                  unit: units[k],
+                  difference,
+                  status:
+                    difference === null
+                      ? "unrecorded"
+                      : k === "weight"
+                        ? "reference"
+                        : difference >= 0
+                          ? "met"
+                          : "below",
+                },
+              ];
+            }),
         );
+      };
       if (path === "settings" && get) {
         allow();
         return json({
@@ -241,6 +245,7 @@ async function handle(r: NextRequest) {
           tokens: b.tokens.map(({ hash, ...t }) => t),
           characters: b.characters,
           goals: b.goals,
+          currentGoals: goals(today()),
           bytes: b.media.reduce((n, m) => n + (m.ready ? m.size : 0), 0),
         });
       }
@@ -282,31 +287,38 @@ async function handle(r: NextRequest) {
       }
       if (post && path === "goals") {
         allow();
-        const goal = z
-          .strictObject({
-            date,
-            until: date.optional(),
-            kind: z.enum([
-              "water",
-              "weight",
-              "sleep",
-              "aerobic",
-              "strength",
-              "meditation",
-            ]),
-            value: z.number().positive(),
-          })
-          .parse(input);
-        if (
-          goal.until &&
-          (goal.until < goal.date ||
-            Date.parse(goal.until) - Date.parse(goal.date) > 3649 * 86400000)
-        )
-          fail(400, "range");
-        if (goal.kind === "strength" && !Number.isSafeInteger(goal.value))
-          fail(400, "sessions");
-        b.goals.push(goal);
-        return json({ ok: true });
+        const schema = z.strictObject({
+          date: date.default(today()),
+          until: date.optional(),
+          kind: z.enum([
+            "water",
+            "weight",
+            "sleep",
+            "aerobic",
+            "strength",
+            "meditation",
+          ]),
+          value: z.number().positive(),
+        });
+        const rows = z
+          .array(schema)
+          .min(1)
+          .max(6)
+          .parse(Array.isArray(input) ? input : [input]);
+        if (new Set(rows.map((g) => g.kind)).size !== rows.length)
+          fail(400, "duplicate_kind");
+        for (const goal of rows) {
+          if (
+            goal.until &&
+            (goal.until < goal.date ||
+              Date.parse(goal.until) - Date.parse(goal.date) > 3649 * 86400000)
+          )
+            fail(400, "range");
+          if (goal.kind === "strength" && !Number.isSafeInteger(goal.value))
+            fail(400, "sessions");
+        }
+        b.goals.push(...rows);
+        return json({ ok: true, currentGoals: goals(today()) });
       }
       if (post && path === "characters") {
         allow("journal:write");
@@ -361,15 +373,30 @@ async function handle(r: NextRequest) {
           rid = hash(actor + ":" + key),
           digest = hash(JSON.stringify(input)),
           old = b.requests[rid];
-        if (old) {
-          if (old.digest !== digest) fail(409, "key_reused");
-          return json({ ...old.result, deduplicated: true });
-        }
         const rows = z
           .array(event)
           .min(1)
           .max(100)
           .parse(Array.isArray(input) ? input : [input]);
+        const day = rows[0].journal_date;
+        const receipt = (result: object) => {
+          if (
+            token?.scopes.includes("journal:read-summary") &&
+            rows.every((e) => e.journal_date === day) &&
+            b.days[day]?.events.some((e: any) => e.actor === actor)
+          ) {
+            return json({
+              ...result,
+              journal_date: day,
+              goal_progress: progress(day),
+            });
+          }
+          return json(result);
+        };
+        if (old) {
+          if (old.digest !== digest) fail(409, "key_reused");
+          return receipt({ ...old.result, deduplicated: true });
+        }
         const results = rows.map((e) => {
           const prev = Object.values(b.days)
             .flatMap((a) => a.events)
@@ -414,7 +441,7 @@ async function handle(r: NextRequest) {
         });
         const result = Array.isArray(input) ? { results } : results[0];
         b.requests[rid] = { digest, result };
-        return json(result);
+        return receipt(result);
       }
       if (p === "events" && id) {
         allow(
@@ -502,10 +529,15 @@ async function handle(r: NextRequest) {
             !a.events.some((x: any) => x.actor === actor)
           )
             fail(403, "date");
+          const metrics = aggregate(a);
           return json({
             journal_date: id,
             source_revision: a.revision,
-            metrics: aggregate(a),
+            metrics,
+            goals: goals(id),
+            goal_progress: progress(id, metrics),
+            review_brief:
+              "结合已确认的经历和 goal_progress，选一两项相关记录写回顾和可行建议。difference 为实绩减目标，时间单位为秒。未记录不等于零，体重只作参考，不推测健康结论。提交前核对 source_revision。",
             comic_brief:
               "日系极简卡通插画，柔和色块、手绘细线、适当留白，画内无文字。日记主人公为成年男性，四格保持同一人物。未获肖像授权时仅使用虚构男性角色。",
             events: a.events
@@ -515,26 +547,7 @@ async function handle(r: NextRequest) {
         }
         if (get && !op) {
           allow();
-          return json({
-            ...a,
-            dates,
-            sync: sync(id),
-            agentActive: b.tokens.some(
-              (t) =>
-                !t.revoked &&
-                t.expires > now &&
-                t.scopes.includes("journal:write"),
-            ),
-            goals: goals(id),
-            media: b.media
-              .filter(
-                (m) =>
-                  m.ready &&
-                  m.dates.includes(id) &&
-                  m.kind !== "avatar_reference",
-              )
-              .map(info),
-          });
+          return json(dayView(id));
         }
         if (post) {
           allow("journal:write");

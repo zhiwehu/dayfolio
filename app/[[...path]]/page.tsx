@@ -1,3 +1,5 @@
+import { journalView } from "../../lib/journal-view";
+import { today, date } from "../../lib/model";
 import Journal from "../journal";
 import { local, cookieName, transaction, session } from "../../lib/store";
 import { cookies } from "next/headers";
@@ -10,13 +12,21 @@ export default async function Page({
 }) {
   const path = (await params).path || [];
   const key = (await cookies()).get(cookieName)?.value;
+  let firstDay;
   const ok =
     key &&
-    (await transaction(
-      false,
-      async (b) =>
-        new Response(null, { status: (await session(b, key)) ? 200 : 401 }),
-    )
+    (await transaction(false, async (b) => {
+      if (!(await session(b, key))) return new Response(null, { status: 401 });
+      if (path[0] === "journal") {
+        const { dates, dayView } = journalView(b, Date.now());
+        const current = today();
+        const selected = path[1]
+          ? (date.safeParse(path[1]).data ?? current)
+          : (dates.filter((d) => d <= current).at(-1) ?? current);
+        firstDay = dayView(selected);
+      }
+      return new Response(null);
+    })
       .then((r) => r.ok)
       .catch(() => false));
   if (!ok && path[0] !== "login")
@@ -28,6 +38,7 @@ export default async function Page({
       local={local}
       login={!ok}
       route={path}
+      firstDay={firstDay}
     />
   );
 }

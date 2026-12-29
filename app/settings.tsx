@@ -2,24 +2,43 @@
 import { useState, useEffect } from "react";
 import { api } from "./journal";
 import Connection from "./connection";
+import PageLoad from "./pageload";
+import { LogOut } from "lucide-react";
 import Goals from "./goals";
+import FullBackup from "./full-backup";
 export default function Settings({
   appearance,
+  invalidate,
 }: {
   appearance: React.ReactNode;
+  invalidate: () => void;
 }) {
   const [s, set] = useState<any>(),
     [msg, say] = useState("");
-  const refresh = () => api("settings").then(set);
+  const [failed, fail] = useState(false);
+  const refresh = async (changed = true) => {
+    fail(false);
+    try {
+      set(await api("settings"));
+      if (changed) invalidate();
+    } catch {
+      fail(true);
+    }
+  };
   useEffect(() => {
-    void refresh();
+    void refresh(false);
   }, []);
   const ready = !!s;
   useEffect(() => {
     if (ready && location.hash === "#connection")
       document.getElementById("connection")?.scrollIntoView();
   }, [ready]);
-  if (!s) return <p>读取设置…</p>;
+  if (!s)
+    return failed ? (
+      <button onClick={() => refresh()}>读取设置失败，重试</button>
+    ) : (
+      <PageLoad label="整理设置" />
+    );
   return (
     <>
       <div className="mast settings-mast">
@@ -29,7 +48,14 @@ export default function Settings({
         </h1>
         {appearance}
       </div>
-      <Goals goals={s.goals} refresh={refresh} />
+      <Goals
+        values={s.currentGoals}
+        onSave={(currentGoals) => {
+          invalidate();
+          set({ ...s, currentGoals });
+        }}
+      />
+      {failed && <button onClick={() => refresh()}>更新设置失败，重试</button>}
       <h2>连接与存储</h2>
       <p>
         {s.local ? "本机独立存储" : "云端私有存储"} · 原图{" "}
@@ -82,6 +108,7 @@ export default function Settings({
             ))}
           </article>
         )}
+        <FullBackup local={s.local} />
         <form
           className="paper"
           onSubmit={async (e) => {
@@ -123,6 +150,17 @@ export default function Settings({
           {msg}
         </form>
       </div>
+      <button
+        className="signout"
+        onClick={async () => {
+          await api("logout", {});
+          sessionStorage.removeItem("trend");
+          location.replace("/login");
+        }}
+      >
+        <LogOut />
+        退出登录
+      </button>
     </>
   );
 }

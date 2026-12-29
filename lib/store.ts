@@ -89,8 +89,9 @@ export async function transaction(
   });
   return (await sql.begin(async (t) => {
     await t`select set_config('app.owner',${owner!},true)`;
-    const [row] =
-      await t`select body from journal.books where owner_id=${owner!} for update`;
+    const [row] = write
+      ? await t`select body from journal.books where owner_id=${owner!} for update`
+      : await t`select body from journal.books where owner_id=${owner!}`;
     if (!row) fail(503, "owner_missing");
     const b = Object.assign(empty(), row.body);
     const out = await fn(b);

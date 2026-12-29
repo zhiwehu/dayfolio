@@ -12,7 +12,13 @@ if (
   !(/^http:\/\/127\.0\.0\.1:\d+$/.test(base) || base.startsWith("https://"))
 )
   throw Error("Dayfolio requires a scoped token and HTTPS or loopback.");
-const server = new McpServer({ name: "dayfolio", version: "1.0.0" });
+const server = new McpServer(
+  { name: "dayfolio", version: "1.0.0" },
+  {
+    instructions:
+      "在用户已授权自动记录时，用户报告已发生的事实请立即调用 record_message，计划和重复回顾不记录。成功回执中的 goal_progress 是按上海日期汇总的目标对比。difference 是实际减目标，s 为秒。未记录不计零，体重不评判达标。复盘前调用 check_day 核对版本、目标和已有记录，再用 write_review 写入基于事实的回顾及建议，不虚构。",
+  },
+);
 const id = z.uuid(),
   date = z.iso.date(),
   time = z.iso.datetime({ offset: true }),
@@ -93,7 +99,7 @@ const payload = z.strictObject({
 });
 register(
   "record_message",
-  "用户在对话中报告已经发生的事实时自动调用。不要记录计划、假设或重复回顾。输入稳定消息标识、上海日期、必要原话与各条结构化事实。未知时间填 null，饮水只写本次增量，生活和感受用空 payload。成功后核对回执。",
+  "用户在对话中报告已经发生的事实时自动调用。不要记录计划、假设或重复回顾。输入稳定消息标识、上海日期、必要原话与各条结构化事实。未知时间填 null，饮水只写本次增量，生活和感受用空 payload。成功后核对回执，按 goal_progress 反馈本次相关目标。",
   {
     message_id: z.string().min(1).max(150),
     journal_date: date,
@@ -148,7 +154,7 @@ register(
 );
 register(
   "check_day",
-  "读回授权日期的汇总、事件 ID 和版本。绘制漫画前读取 comic_brief，主人公为成年男性。",
+  "读回授权日期的汇总、目标对比 goal_progress、事件 ID 和版本。绘制漫画前读取 comic_brief，主人公为成年男性。",
   { journal_date: date },
   (a) => request("days/" + a.journal_date + "/summary"),
 );

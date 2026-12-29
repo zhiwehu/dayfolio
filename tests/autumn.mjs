@@ -335,13 +335,13 @@ export async function autumn({ req, get, origin, password }) {
     assert.equal(await download.failure(), null);
     await page.keyboard.press("Escape");
     await page.goto(origin + "/settings");
-    const options = await page.locator(".goalindex").innerText();
+    const options = await page.locator(".target-grid").innerText();
     assert.match(options, /有氧运动/);
     assert.match(options, /力量训练/);
     assert.doesNotMatch(options, /步行|阅读/);
     await page.getByRole("button", { name: "松烟" }).click();
     await page.reload();
-    await page.locator('body[data-ink="pine"] .goalindex').waitFor();
+    await page.locator('body[data-ink="pine"] .target-grid').waitFor();
     await page.setViewportSize({ width: 1280, height: 900 });
     await preview("settings");
     await page.locator("#connection").evaluate((n) => n.scrollIntoView());
@@ -387,9 +387,10 @@ export async function autumn({ req, get, origin, password }) {
     await page.goto(origin + "/journal/" + day);
     await page.getByRole("button", { name: /上一篇/ }).click();
     await page.locator(".landscape img").evaluate((img) => img.decode());
-    await page.getByLabel("个人菜单").click();
+    await page.getByLabel("个人设置").click();
     await page.getByRole("button", { name: "赤陶" }).click();
-    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "日记", exact: true }).click();
+    await page.locator(".landscape img").evaluate((img) => img.decode());
     await preview("seaside");
     await page.locator(".day-scale button").last().click();
     assert.match(await page.locator(".moment.lit").innerText(), /灯下读完/);

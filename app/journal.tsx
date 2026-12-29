@@ -5,7 +5,6 @@ import {
   ArrowUp,
   ArrowUpRight,
   Check,
-  Palette,
   Sunrise,
   Sun,
   Sunset,
@@ -33,7 +32,6 @@ import {
   ZoomOut,
   LockKeyhole,
   Settings2,
-  LogOut,
 } from "lucide-react";
 import {
   today,
@@ -55,6 +53,7 @@ import {
 import Landscape from "./landscape";
 import Trends from "./trends";
 import Settings from "./settings";
+import PageLoad from "./pageload";
 export async function api(
   url: string,
   data?: any,
@@ -339,7 +338,16 @@ function BodyNotes({
         ) : (
           detail && <small>{detail}</small>
         )}
-        {goals[k] && <small>目标 {format(goals[k])}</small>}
+        {goals[k] && (
+          <small>
+            目标 {format(goals[k])}
+            {typeof value === "number" &&
+              k !== "weight" &&
+              (value >= goals[k]
+                ? " · 已达成"
+                : " · 还差 " + format(goals[k] - value))}
+          </small>
+        )}
       </section>
     );
   });
@@ -393,13 +401,24 @@ export function Modal({
   );
 }
 function Login({ local }: { local: boolean }) {
+  const [busy, setBusy] = state(false);
   return (
     <div className="login">
       <form
         className="paper"
         onSubmit={async (e) => {
           e.preventDefault();
-          await api("login", Object.fromEntries(new FormData(e.currentTarget)));
+          if (busy) return;
+          setBusy(true);
+          try {
+            await api(
+              "login",
+              Object.fromEntries(new FormData(e.currentTarget)),
+            );
+          } catch (error) {
+            setBusy(false);
+            throw error;
+          }
           const next = new URLSearchParams(location.search).get("next");
           location.replace(
             next && /^\/(journal|settings|trends)(\/[\d-]+)?$/.test(next)
@@ -429,9 +448,9 @@ function Login({ local }: { local: boolean }) {
           placeholder={local ? "本地密码" : "密码"}
           required
         />
-        <button className="green">
+        <button className="green" disabled={busy}>
           <LockKeyhole />
-          登录
+          {busy ? "正在打开…" : "登录"}
         </button>
         <small>
           {local ? "本地独立存储 · 仅限本人访问" : "私人手账 · 仅限本人访问"}
@@ -444,22 +463,30 @@ export default function Journal({
   local,
   login,
   route,
+  firstDay,
   demo,
 }: {
   demo: boolean;
   local: boolean;
   login: boolean;
   route: string[];
+  firstDay?: ReturnType<
+    ReturnType<typeof import("../lib/journal-view").journalView>["dayView"]
+  >;
 }) {
-  const initial = useRef(!route[1] && route[0] === "journal"),
-    [offline, markOffline] = state(false);
+  const recent = useRef(new Map<string, { time: number; value: any }>()),
+    resolved = useRef(firstDay);
+  const [offline, markOffline] = state(false);
   const [page, setPage] = state(
       ["journal", "trends", "settings"].includes(route[0])
         ? route[0]
         : "journal",
     ),
-    [d, setD] = state(date.safeParse(route[1]).success ? route[1] : today()),
-    [data, set] = state<any>(null),
+    [d, setD] = state(
+      firstDay?.journal_date ??
+        (date.safeParse(route[1]).success ? route[1] : today()),
+    ),
+    [data, set] = state<any>(firstDay ?? null),
     [mode, show] = state(""),
     [index, view] = state(0),
     [zoom, scale] = state(1),
@@ -496,13 +523,34 @@ export default function Journal({
       say(e.reason.message || "操作失败");
     };
     window.addEventListener("unhandledrejection", err);
-    window.onpopstate = () => location.reload();
+    window.onpopstate = () => {
+      const [, section, day] = location.pathname.split("/");
+      if (login || !["journal", "settings", "trends"].includes(section))
+        return location.reload();
+      resolved.current = undefined;
+      close();
+      choose(-1);
+      pick(undefined);
+      setVersion(0);
+      setPage(section);
+      if (section === "journal") {
+        const target = date.safeParse(day).success ? day : today();
+        setD(target);
+        set((old: any) =>
+          old?.journal_date === target ? old : cached(target),
+        );
+      }
+    };
     window.onpageshow = (e) => {
       if (e.persisted) location.reload();
     };
     if ("serviceWorker" in navigator && process.env.NODE_ENV === "production")
       navigator.serviceWorker.register("/sw.js");
-    return () => window.removeEventListener("unhandledrejection", err);
+    return () => {
+      window.onpopstate = null;
+      window.onpageshow = null;
+      window.removeEventListener("unhandledrejection", err);
+    };
   }, []);
   effect(() => {
     if (msg) {
@@ -510,33 +558,40 @@ export default function Journal({
       return () => clearTimeout(t);
     }
   }, [msg]);
+  function cached(key: string) {
+    const entry = recent.current.get(key);
+    return entry && Date.now() - entry.time < 30000 ? entry.value : null;
+  }
   effect(() => {
     if (login || page !== "journal") return;
     let alive = true,
-      latest = 0;
+      busy = false;
     const update = async () => {
-      if (document.hidden) return;
-      const seq = ++latest;
+      if (document.hidden || busy) return;
+      busy = true;
       try {
         const v = await api("days/" + d);
-        if (alive && latest === seq) {
-          markOffline(false);
-          if (initial.current) {
-            initial.current = false;
-            const last = v.dates.filter((x: string) => x <= d).at(-1);
-            if (last && last !== d) {
-              setD(last);
-              history.replaceState({}, "", "/journal/" + last);
-              return;
-            }
-          }
-          set(v);
-        }
+        if (!alive) return;
+        markOffline(false);
+        const target = d;
+        recent.current.delete(target);
+        if (recent.current.size >= 6)
+          recent.current.delete(recent.current.keys().next().value!);
+        recent.current.set(target, { time: Date.now(), value: v });
+        set((old: any) =>
+          JSON.stringify(old) === JSON.stringify(v) ? old : v,
+        );
       } catch {
         if (alive) markOffline(true);
+      } finally {
+        busy = false;
       }
     };
-    void update();
+    if (resolved.current?.journal_date === d) {
+      recent.current.set(d, { time: Date.now(), value: resolved.current });
+      resolved.current = undefined;
+      if (!route[1]) history.replaceState({}, "", "/journal/" + d);
+    } else void update();
     const timer = setInterval(update, 10000);
     window.addEventListener("focus", update);
     document.addEventListener("visibilitychange", update);
@@ -548,11 +603,14 @@ export default function Journal({
     };
   }, [d, page, login]);
   const go = (p: string, day = d) => {
-    initial.current = false;
+    resolved.current = undefined;
     close();
     setPage(p);
     setD(day);
-    if (page !== p || day !== d) set(null);
+    if (page !== p || day !== d) {
+      set(p === "journal" ? cached(day) : null);
+      markOffline(false);
+    }
     choose(-1);
     pick(undefined);
     setVersion(0);
@@ -725,19 +783,25 @@ export default function Journal({
               </button>
             )}
             <button
-              aria-label="个人菜单"
+              aria-label="个人设置"
+              aria-current={page === "settings" ? "page" : undefined}
               className="avatar"
-              title="手账配色与个人设置"
-              onClick={() => show("user")}
+              title="个人设置"
+              onClick={() =>
+                page === "settings" ? window.scrollTo(0, 0) : go("settings")
+              }
             >
-              <Palette aria-hidden="true" />
+              <Settings2 aria-hidden="true" />
             </button>
           </div>
         </div>
       </header>
       <main id="content" tabIndex={-1} className="wrap">
         {page === "settings" ? (
-          <Settings appearance={picker} />
+          <Settings
+            appearance={picker}
+            invalidate={() => recent.current.clear()}
+          />
         ) : page === "trends" ? (
           <Trends day={day} />
         ) : (
@@ -800,7 +864,14 @@ export default function Journal({
               </div>
             </div>
             {!data ? (
-              <p>正在翻页…</p>
+              offline ? (
+                <p role="alert">
+                  暂时无法翻开这一天，请检查网络。
+                  <button onClick={() => location.reload()}>重试</button>
+                </p>
+              ) : (
+                <PageLoad />
+              )
             ) : (
               <div className="folio" key={d}>
                 <section className="spread">
@@ -906,6 +977,7 @@ export default function Journal({
                           onClick={() => open(comic.media_id)}
                         >
                           <img
+                            fetchPriority="high"
                             alt="今日漫画"
                             src={src(comic.media_id)}
                             srcSet={
@@ -1132,26 +1204,6 @@ export default function Journal({
       {mode && (
         <Modal close={close} wide={mode === "gallery"}>
           {toast}
-          {mode === "user" && (
-            <>
-              <h2>我的手账</h2>
-              {picker}
-              <button onClick={() => go("settings")}>
-                <Settings2 />
-                设置 · 目标与连接
-              </button>
-              <button
-                onClick={async () => {
-                  await api("logout", {});
-                  sessionStorage.removeItem("trend");
-                  location.replace("/login");
-                }}
-              >
-                <LogOut />
-                退出登录
-              </button>
-            </>
-          )}
           {mode === "calendar" && (
             <>
               <h2>日历档案</h2>

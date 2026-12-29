@@ -33,6 +33,19 @@ paths:
                   scopes: {type: array, items: {type: string}}
                   expires: {type: integer, description: UTC epoch milliseconds}
         default: {$ref: '#/components/responses/Error'}
+  /backup/full:
+    post:
+      operationId: fullBackupManifest
+      security: [{session: []}]
+      description: Owner-only reauthentication. Captures committed journal metadata, original and thumbnail file manifest, revision history and idempotency receipts. Excludes owner sessions, agent grants and temporary upload credentials. Clients retrieve each media file using the existing owner-only access route, verify originals and write checksums. No long-lived backup token. Pending uploads are counted but excluded.
+      requestBody: {$ref: '#/components/requestBodies/Confirm'}
+      responses:
+        '200':
+          description: Private full backup manifest (schema_version, exported_at, pending_media, book, files)
+        '401': {description: Missing owner session or invalid password}
+        '403': {description: Agent token or invalid origin}
+        '422': {description: Missing or inconsistent referenced media}
+        default: {$ref: '#/components/responses/Error'}
   /events:
     post:
       operationId: createEvents
@@ -49,7 +62,7 @@ paths:
                 - {type: array, minItems: 1, maxItems: 100, items: {$ref: '#/components/schemas/Event'}}
       responses:
         '200':
-          description: IDs and current revisions at write time
+          description: IDs and current revisions at write time. Single-day receipts for writers with journal:read-summary also include journal_date and current goal_progress.
           content:
             application/json:
               schema:
@@ -171,9 +184,9 @@ paths:
     parameters: [{$ref: '#/components/parameters/date'}]
     get:
       operationId: readSummary
-      description: journal:read-summary. Only explicitly approved dates or dates with this token's events.
+      description: journal:read-summary. Only explicitly approved dates or dates with this token's events. Includes goals and goal_progress by metric. Each comparison has actual, target, unit, difference (actual minus target), status (met, below, reference for weight or unrecorded with null actual and difference).
       responses:
-        '200': {description: journal_date, source_revision, comic_brief (illustration guidance only, never portrait consent), metrics (aerobic seconds / aerobic_distance_m meters / strength sessions) and own event IDs with revisions}
+        '200': {description: journal_date, source_revision, review_brief, comic_brief (illustration guidance only, never portrait consent), metrics (aerobic seconds / aerobic_distance_m meters / strength sessions) and own event IDs with revisions}
         default: {$ref: '#/components/responses/Error'}
   /days/{date}:
     parameters: [{$ref: '#/components/parameters/date'}]
@@ -257,21 +270,15 @@ paths:
     post:
       operationId: setGoal
       security: [{session: []}]
-      description: Inclusive effective dates. Omit until for ongoing goals. Water in mL, weight in kg, daily aerobic/sleep/meditation in seconds, strength in whole sessions per day. Legacy walking and reading goals remain archived.
+      description: Omit date for an ongoing goal starting today in Shanghai. Legacy dates remain inclusive. Up to six distinct goals can be saved atomically. Water in mL, weight in kg, daily aerobic/sleep/meditation in seconds, strength in whole sessions per day. Legacy walking and reading goals remain archived.
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              type: object
-              required: [kind, date, value]
-              if: {properties: {kind: {const: strength}}}
-              then: {properties: {value: {type: integer, minimum: 1}}}
-              properties:
-                kind: {enum: [weight, water, sleep, aerobic, strength, meditation]}
-                date: {type: string, format: date}
-                until: {type: string, format: date}
-                value: {type: number, exclusiveMinimum: 0}
+              oneOf:
+                - {$ref: '#/components/schemas/GoalInput'}
+                - {type: array, minItems: 1, maxItems: 6, items: {$ref: '#/components/schemas/GoalInput'}}
       responses:
         '200': {description: Saved}
         default: {$ref: '#/components/responses/Error'}
@@ -348,6 +355,16 @@ components:
                   message: {type: string}
                   request_id: {type: string, format: uuid}
   schemas:
+    GoalInput:
+      type: object
+      required: [kind, value]
+      if: {properties: {kind: {const: strength}}}
+      then: {properties: {value: {type: integer, minimum: 1}}}
+      properties:
+        kind: {enum: [weight, water, sleep, aerobic, strength, meditation]}
+        date: {type: string, format: date}
+        until: {type: string, format: date}
+        value: {type: number, exclusiveMinimum: 0}
     Receipt:
       type: object
       required: [event_id, revision, source_revision, deduplicated]

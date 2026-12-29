@@ -28,9 +28,25 @@ npm run local
 
 ## 记录与连接
 
-头像 → 设置可管理长期和阶段目标、智能体连接和角色授权。支持体重、饮水、睡眠、有氧运动、力量训练、冥想。启动 MCP stdio 工具使用 node scripts/agent.mjs，由 MCP 客户端密钥管理器注入 DAYFOLIO_URL（远程 HTTPS origin 或本机回环 origin）和 DAYFOLIO_TOKEN。也可直接使用经授权的 HTTP API。切勿在聊天、URL、Git 或日志中传递令牌。详见 [智能体操作规范](docs/agent.md) 和 [OpenAPI](docs/openapi.yaml)。API 的日期基准为 Asia/Shanghai。角色授权与图片上传分别确认。HEIC 依赖部署机器的 libvips 解码能力，解码失败保留本地原件，不伪装成 JPEG。目标用于自我记录，不做临床评分。
+从右上角直接进入个人设置，可一次保存多项目标、连接智能体和管理角色授权。目标按上海时间从保存当天生效，保留此前的目标历史。支持体重、饮水、睡眠、有氧运动、力量训练、冥想。启动 MCP stdio 工具使用 node scripts/agent.mjs，由 MCP 客户端密钥管理器注入 DAYFOLIO_URL（远程 HTTPS origin 或本机回环 origin）和 DAYFOLIO_TOKEN。也可直接使用经授权的 HTTP API。切勿在聊天、URL、Git 或日志中传递令牌。详见 [智能体操作规范](docs/agent.md) 和 [OpenAPI](docs/openapi.yaml)。API 的日期基准为 Asia/Shanghai。角色授权与图片上传分别确认。HEIC 依赖部署机器的 libvips 解码能力，解码失败保留本地原件，不伪装成 JPEG。目标用于自我记录，不做临床评分。
 
 ## 备份及恢复（当前仅手动）
+
+### 所有者完整备份（ZIP 或大容量命令行）
+
+此功能已在隔离生产构建及恢复库中通过测试；正式环境要部署包含此功能的版本才可使用。
+
+设置 → 连接与存储 → 完整备份。所有者已登录后还需要再次确认其密码；远程环境同时填写登录邮箱。备份在用户浏览器本地生成标准 ZIP，不经过外部生成服务，不新增长期备份 token。包含完整的当前账本、修订历史、审计、幂等回执、目标、周月记、角色设置、原图与缩略图；包含 `book.json` 和 `checksums.json`，不包含所有者登录会话、智能体令牌或临时上传凭据。尚未完成的上传不包含在已提交数据中，会报告数量；任何已关联附件下载失败、原图哈希不符或大小不符，均不生成 ZIP。
+
+浏览器 ZIP 限制为 128 MiB，以避免占用大量内存。较大的手账使用同样要求所有者身份验证的命令行版本，逐件下载至版本化私密快照目录；通过受信任的密钥管理器临时注入 `DAYFOLIO_URL`（仅站点 origin）、`DAYFOLIO_EMAIL`（远程登录邮箱）及 `DAYFOLIO_PASSWORD`，不要在命令行、日志或 Git 中填写明文密钥。本机默认服务可读取其独立密码文件。
+
+```sh
+node scripts/full-backup.mjs "$BACKUP_ROOT" --confirm
+node scripts/snapshot.mjs verify "$SNAPSHOT_DIR"
+node scripts/snapshot.mjs restore "$SNAPSHOT_DIR" "$NEW_HOME"
+```
+
+浏览器 ZIP 解压至一个新私密目录后，该目录也可直接作为 SNAPSHOT_DIR 校验及恢复。恢复只写入不存在的新本机目录，重新生成登录密码并独立授权智能体。ZIP 和快照本身含敏感健康资料，请保存在加密磁盘；不支持自动轮转密钥或自动上传备份。备份以清单生成时点为准；此后新记录属于下一份快照。
 
 ### 所有者逻辑导出（本地或生产）
 

@@ -1,5 +1,6 @@
 "use client";
 import { useState, useEffect } from "react";
+import PageLoad from "./pageload";
 import { api } from "./journal";
 import { today, shift } from "../lib/model";
 const metrics: Record<string, [string, string, number]> = {
@@ -15,26 +16,43 @@ const metrics: Record<string, [string, string, number]> = {
 export default function Trends({ day }: { day: (d: string) => void }) {
   const [range, set] = useState(["30", shift(today(), -29), today()]),
     [result, load] = useState<any>();
+  const [failed, fail] = useState(false);
   const data = result?.range === range ? result.data : null;
+  const [ready, init] = useState(false);
   useEffect(() => {
-    const saved = sessionStorage.getItem("trend");
-    if (saved) set(JSON.parse(saved));
+    try {
+      const saved = sessionStorage.getItem("trend");
+      if (saved) set(JSON.parse(saved));
+    } catch {
+      // Keep the default range when storage is unavailable.
+    } finally {
+      init(true);
+    }
   }, []);
   function choose(t: string, f: string, end: string) {
     const v = [t, f, end];
     set(v);
-    sessionStorage.setItem("trend", JSON.stringify(v));
+    try {
+      sessionStorage.setItem("trend", JSON.stringify(v));
+    } catch {
+      /* Session-only selection. */
+    }
   }
   useEffect(() => {
+    if (!ready) return;
     let ok = true;
-    load(null);
-    api("trends?from=" + range[1] + "&to=" + range[2]).then((x) => {
-      if (ok) load({ range, data: x });
-    });
+    fail(false);
+    api("trends?from=" + range[1] + "&to=" + range[2])
+      .then((x) => {
+        if (ok) load({ range, data: x });
+      })
+      .catch(() => {
+        if (ok) fail(true);
+      });
     return () => {
       ok = false;
     };
-  }, [range]);
+  }, [range, ready]);
   const rows: any[] = data?.rows || [],
     actions: Record<string, number> = Object.create(null);
   const missing = Object.keys(metrics).filter(
@@ -111,6 +129,12 @@ export default function Trends({ day }: { day: (d: string) => void }) {
           <button className="green">应用</button>
         </form>
       )}
+      {!data &&
+        (failed ? (
+          <button onClick={() => set([...range])}>读取趋势失败，重试</button>
+        ) : (
+          <PageLoad label="整理趋势" />
+        ))}
       {data && (
         <>
           <div className="coverage">
