@@ -286,17 +286,12 @@ export async function autumn({ req, get, origin, password }) {
     assert.equal(await page.locator(".health details").count(), 0);
     assert.doesNotMatch(await page.locator(".health").innerText(), /阅读|冥想/);
     assert.equal(await page.locator(".opening .chapters").count(), 0);
-    assert.equal(
-      await page.locator(".comic-chapter-nav").getAttribute("open"),
-      null,
+    assert.equal(await page.locator(".comic-chapter-nav").count(), 0);
+    assert.doesNotMatch(
+      await page.locator(".plate").innerText(),
+      /通用插画|查看漫画对应的记录|\d+\s*格/,
     );
-    assert.match(
-      await page
-        .locator(".comic-chapter-buttons button")
-        .last()
-        .getAttribute("aria-label"),
-      /21:40 记录时间/,
-    );
+    assert.equal(await page.locator(".opening .cover-note").count(), 1);
     assert.equal(
       (await page.locator(".moments").innerText()).split(
         "傍晚做了一组力量训练。",
@@ -319,6 +314,11 @@ export async function autumn({ req, get, origin, password }) {
       );
       await page.locator(".art img").evaluate((n) => n.decode());
       await page.evaluate(() => window.scrollTo(0, 0));
+      if (width > 810) {
+        const opening = await page.locator(".opening").boundingBox();
+        const plate = await page.locator(".plate").boundingBox();
+        assert.ok(Math.abs(opening.y - plate.y) < 25);
+      }
       if (width === 390) await preview("phone");
       if (width === 1440) await preview("desktop");
       if (process.env.DAYFOLIO_PREVIEWS && [1440, 390, 320].includes(width))
@@ -333,10 +333,6 @@ export async function autumn({ req, get, origin, password }) {
       const header = await page.locator("header").boundingBox();
       assert.equal(header.y, 0);
       assert.ok((await moment.boundingBox()).y >= header.height);
-      if (width > 810)
-        assert.ok(
-          (await page.locator(".notepaper").boundingBox()).y >= header.height,
-        );
       if (width <= 760) {
         const nav = await page.locator("nav").boundingBox();
         assert.equal(nav.y + nav.height, page.viewportSize().height);
@@ -346,42 +342,6 @@ export async function autumn({ req, get, origin, password }) {
       await page.locator(".viewer img").evaluate((n) => n.decode());
       await page.keyboard.press("Escape");
     }
-    await page.locator(".comic-chapter-nav summary").click();
-    await page.locator(".comic-chapter-buttons button").last().click();
-    assert.match(await page.locator(".moment.lit").innerText(), /灯下读完/);
-    assert.equal(
-      await page.getByRole("img", { name: "选中的记录" }).count(),
-      await page.locator(".moment.lit").count(),
-    );
-    assert.equal(
-      await page.locator(".moment:not(.lit) .moment-paw").count(),
-      0,
-    );
-    for (const width of [320, 390, 1440]) {
-      await page.setViewportSize({ width, height: 900 });
-      assert.equal(
-        await page.evaluate(() => document.documentElement.scrollWidth),
-        width,
-      );
-      assert(await page.locator(".moment.lit .moment-paw").first().isVisible());
-      assert(
-        await page
-          .locator(".moment.lit")
-          .first()
-          .evaluate((n) => {
-            const style = getComputedStyle(n);
-            return (
-              parseFloat(style.paddingLeft) >= 10 &&
-              parseFloat(style.paddingRight) >= 10
-            );
-          }),
-      );
-      if (width === 390) {
-        await page.locator(".moment.lit").first().scrollIntoViewIfNeeded();
-        await preview("selected-paw");
-      }
-    }
-    await page.locator(".comic-chapter-buttons button").last().click();
     assert.equal(await page.locator(".moment-paw").count(), 0);
     await page.locator(".moment summary").click();
     assert.match(await page.locator(".moment details").innerText(), /深睡/);

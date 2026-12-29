@@ -564,7 +564,6 @@ export default function Journal({
     [zoom, scale] = state(1),
     [msg, say] = state(""),
     [month, setMonth] = state(d.slice(0, 7) + "-01"),
-    [panel, choose] = state(-1),
     [picked, pick] = state<string>();
   const [printing, setPrinting] = state(false);
   const [ink, setInk] = state<Ink>("ocean");
@@ -601,7 +600,6 @@ export default function Journal({
         return location.reload();
       resolved.current = undefined;
       close();
-      choose(-1);
       pick(undefined);
       setPage(section);
       if (section === "journal") {
@@ -682,7 +680,6 @@ export default function Journal({
       set(p === "journal" ? cached(day) : null);
       markOffline(false);
     }
-    choose(-1);
     pick(undefined);
     history.pushState({}, "", "/" + p + (p === "journal" ? "/" + day : ""));
     window.scrollTo(0, 0);
@@ -748,11 +745,11 @@ export default function Journal({
     return () => window.removeEventListener("keydown", fn);
   }, [mode, gallery.length]);
   effect(() => {
-    if (panel >= 0 || picked)
+    if (picked)
       document
         .querySelector(".moment.lit")
         ?.scrollIntoView({ block: "center" });
-  }, [panel, picked]);
+  }, [picked]);
   const toast = msg && (
     <div className="toast" role="alert">
       {msg}
@@ -774,15 +771,6 @@ export default function Journal({
   const volume = a.dates.indexOf(d) + 1;
   const sceneEvents = events.filter((e) => displayTime(e)),
     moments = [...new Set(sceneEvents.map((e) => stamp(e)))],
-    chapters: { linked_event_ids: string[]; caption: string; time: string }[] =
-      comic?.panels.map(
-        (p: { linked_event_ids: string[]; caption: string }) => {
-          const first = events.find(
-            (e) => p.linked_event_ids.includes(e.id) && displayTime(e),
-          );
-          return { ...p, time: first ? stamp(first) : "时间未知" };
-        },
-      ) || [],
     focus = picked
       ? {
           time: picked,
@@ -790,7 +778,7 @@ export default function Journal({
             .filter((e) => stamp(e) === picked)
             .map((e) => e.id),
         }
-      : chapters[panel];
+      : undefined;
   async function exportDay() {
     if (printing) return;
     setPrinting(true);
@@ -1069,6 +1057,34 @@ export default function Journal({
                         <ChevronRight />
                       </button>
                     )}
+                    {review && (review.reflection || review.next_steps) && (
+                      <article className="notepaper cover-note" id="letter">
+                        <span className="cat mail" aria-hidden="true" />
+                        <div className="letter-date">
+                          {d.replaceAll("-", " . ")}　 /　夜
+                        </div>
+                        <h2>
+                          <Feather />
+                          晚间回信
+                        </h2>
+                        {review.source_revision !== a.revision && (
+                          <small>记录已变动，复盘待更新</small>
+                        )}
+
+                        {review.reflection && (
+                          <>
+                            <h4>做得好的事</h4>
+                            <p>{review.reflection}</p>
+                          </>
+                        )}
+                        {review.next_steps && (
+                          <>
+                            <h4>明日小目标</h4>
+                            <p>{review.next_steps}</p>
+                          </>
+                        )}
+                      </article>
+                    )}
                   </div>
                   <div className="plate">
                     <div className="print">
@@ -1097,7 +1113,6 @@ export default function Journal({
                           events={events}
                           selected={focus?.linked_event_ids}
                           onPick={(e) => {
-                            choose(-1);
                             pick(stamp(e));
                           }}
                         />
@@ -1105,13 +1120,7 @@ export default function Journal({
                       <div className="printline">
                         <span>
                           {comic
-                            ? (comic.character_version
-                                ? "AI 插画　/　"
-                                : comic.style === "通用插画"
-                                  ? "通用插画　/　"
-                                  : "存档插画　/　") +
-                              comic.panels.length +
-                              " 格"
+                            ? "今日漫画"
                             : moments.length
                               ? "时段分布 · 漫画待绘"
                               : "扉页 · 等待漫画"}
@@ -1120,39 +1129,6 @@ export default function Journal({
                         <span>{volume ? "Nº " + fmt(volume) : "—"}</span>
                       </div>
                     </div>
-                    {comic && chapters.length > 0 && (
-                      <details className="comic-chapter-nav">
-                        <summary>查看漫画对应的记录</summary>
-                        <div className="comic-chapter-buttons">
-                          {chapters.map((x, i) => (
-                            <button
-                              key={i}
-                              type="button"
-                              aria-pressed={panel === i}
-                              aria-label={
-                                "第 " +
-                                (i + 1) +
-                                " 格：" +
-                                x.caption +
-                                "，" +
-                                x.time
-                              }
-                              title={x.caption + " · " + x.time}
-                              onClick={() => {
-                                pick(undefined);
-                                choose(panel === i ? -1 : i);
-                              }}
-                            >
-                              第 {i + 1} 格
-                            </button>
-                          ))}
-                        </div>
-                      </details>
-                    )}
-                    {comic?.style === "通用插画" &&
-                      !comic.character_version && (
-                        <small>通用插画（虚构人物，非本人肖像）</small>
-                      )}
                     {(a.comic_pending ||
                       (comic && comic.source_revision !== a.revision)) && (
                       <small>漫画待更新</small>
@@ -1264,34 +1240,6 @@ export default function Journal({
                       })}
                     </article>
                   )}
-                  {review && (review.reflection || review.next_steps) && (
-                    <article className="notepaper" id="letter">
-                      <span className="cat mail" aria-hidden="true" />
-                      <div className="letter-date">
-                        {d.replaceAll("-", " . ")}　 /　夜
-                      </div>
-                      <h2>
-                        <Feather />
-                        晚间回信
-                      </h2>
-                      {review.source_revision !== a.revision && (
-                        <small>记录已变动，复盘待更新</small>
-                      )}
-
-                      {review.reflection && (
-                        <>
-                          <h4>做得好的事</h4>
-                          <p>{review.reflection}</p>
-                        </>
-                      )}
-                      {review.next_steps && (
-                        <>
-                          <h4>明日小目标</h4>
-                          <p>{review.next_steps}</p>
-                        </>
-                      )}
-                    </article>
-                  )}
                 </div>
                 <footer className="page-turn">
                   <button disabled={!prev} onClick={() => day(prev)}>
@@ -1374,11 +1322,7 @@ export default function Journal({
             <>
               <h2>
                 {current.kind === "comic"
-                  ? comic?.character_version
-                    ? "AI 插画"
-                    : comic?.style === "通用插画"
-                      ? "通用插画（虚构人物，非本人肖像）"
-                      : "存档插画"
+                  ? "漫画"
                   : current.kind === "photo"
                     ? "生活照片"
                     : "原始截图"}{" "}
