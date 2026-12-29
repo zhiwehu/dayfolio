@@ -2426,3 +2426,31 @@ dialog {
     height: 15px;
   }
 }
+
+/* One download card: full backup first, optional date export on demand. */
+.download-journal .full-backup,
+.download-journal .journal-export {
+  gap: 12px;
+  min-width: 0;
+}
+.download-journal .full-backup label,
+.download-journal .journal-export label {
+  display: grid;
+  gap: 5px;
+}
+.download-options {
+  padding-top: 8px;
+  border-top: 1px dashed var(--line);
+}
+.download-options summary {
+  min-height: 44px;
+  padding: 6px 9px;
+  color: var(--green);
+}
+.download-options .journal-export {
+  padding: 4px 0 2px;
+}
+.download-options .journal-export .green {
+  background: var(--wash);
+  color: var(--green);
+}

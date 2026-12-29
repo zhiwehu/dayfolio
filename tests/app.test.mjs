@@ -1183,6 +1183,10 @@ test("isolated local production server", async (t) => {
             .allTextContents(),
           ["kg", "mL/天", "小时/天", "分钟/天", "次/天", "分钟/天"],
         );
+        const downloads = page.locator(".download-journal");
+        assert.equal(await downloads.count(), 1);
+        assert(!(await downloads.locator(".journal-export").isVisible()));
+        await downloads.getByText("只导出指定日期", { exact: true }).click();
         for (const width of [320, 390, 1440]) {
           await page.setViewportSize({ width, height: 844 });
           const form = page.locator(".journal-export");
@@ -1232,7 +1236,7 @@ test("isolated local production server", async (t) => {
         const backup = page.locator(".full-backup");
         await backup.getByLabel("备份密码").fill(password);
         const downloadWait = page.waitForEvent("download");
-        await backup.getByRole("button", { name: "下载完整备份 ZIP" }).click();
+        await backup.getByRole("button", { name: "下载完整手账" }).click();
         const download = await downloadWait;
         assert(download.suggestedFilename().endsWith(".zip"));
         const entries = unzipSync(
@@ -1351,7 +1355,7 @@ test("isolated local production server", async (t) => {
           route.fulfill({ status: 503, body: "unavailable" }),
         );
         await backup.getByLabel("备份密码").fill(password);
-        await backup.getByRole("button", { name: "下载完整备份 ZIP" }).click();
+        await backup.getByRole("button", { name: "下载完整手账" }).click();
         await backup
           .getByRole("status")
           .filter({ hasText: "未保存不完整的备份" })

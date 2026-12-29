@@ -24,7 +24,7 @@ export default function FullBackup({ local }: { local: boolean }) {
     [progress, setProgress] = useState(0);
   return (
     <form
-      className="paper full-backup"
+      className="full-backup"
       onSubmit={async (e) => {
         e.preventDefault();
         if (busy) return;
@@ -166,9 +166,8 @@ export default function FullBackup({ local }: { local: boolean }) {
         }
       }}
     >
-      <h2>完整备份</h2>
       <small>
-        把所有已保存的日记和原始照片下载到自己的设备。备份不包含登录密码或助手连接码，请妥善保管。
+        保存整本手账，包括日记、漫画和原始照片，之后可以恢复。需要再次确认登录信息。文件包含私人资料，请妥善保管。
       </small>
       {!local && (
         <label>
@@ -193,7 +192,7 @@ export default function FullBackup({ local }: { local: boolean }) {
         />
       </label>
       <button disabled={busy} className="green">
-        {busy ? "正在备份…" : "下载完整备份 ZIP"}
+        {busy ? "正在备份…" : "下载完整手账"}
       </button>
       {busy && <progress aria-label="完整备份进度" value={progress} max={1} />}
       {message && <p role="status">{message}</p>}
