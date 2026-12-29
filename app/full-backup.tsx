@@ -80,7 +80,7 @@ export default function FullBackup({ local }: { local: boolean }) {
             MAX_BROWSER_BYTES
           )
             throw Error(
-              "备份超过浏览器 128 MiB 上限，请使用 README 中的完整备份命令。",
+              "手账较大，浏览器暂时无法完整下载。此次不会保存不完整的备份，请在电脑上使用大容量备份工具（见开发者指南）。",
             );
           const names = new Set<string>();
           let count = 0;
@@ -120,7 +120,7 @@ export default function FullBackup({ local }: { local: boolean }) {
             total += bytes.length;
             if (total > MAX_BROWSER_BYTES)
               throw Error(
-                "备份超过浏览器 128 MiB 上限，请使用 README 中的完整备份命令。",
+                "手账较大，浏览器暂时无法完整下载。此次不会保存不完整的备份，请在电脑上使用大容量备份工具（见开发者指南）。",
               );
             entries[f.name] = bytes;
             sums[f.name] = hash;

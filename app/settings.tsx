@@ -58,11 +58,11 @@ export default function Settings({
       />
       {failed && <button onClick={() => refresh()}>更新设置失败，重试</button>}
       <Account local={s.local} email={s.email} pending={s.pendingEmail} />
-      <h2>连接与存储</h2>
+      <h2>手账与助手</h2>
       <p>
-        {s.local ? "本机独立存储" : "云端私有存储"} · 原图{" "}
-        {(s.bytes / 1048576).toFixed(2)} MiB{" "}
-        {s.bytes >= 8e9 && "已达 8 GB，请检查容量"}
+        {s.local ? "资料保存在这台电脑" : "资料仅本人可访问"} · 图片已用{" "}
+        {(s.bytes / 1_000_000).toFixed(1)} MB{" "}
+        {s.bytes >= 8e9 && "图片较多，建议下载一份手账备份"}
       </p>
       <div className="charts">
         <article id="connection" className="paper connection">

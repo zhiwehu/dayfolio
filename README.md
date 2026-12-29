@@ -8,7 +8,7 @@ Dayfolio 是开源、可自托管的个人 AI 健康助手（Personal AI Health 
 
 本地版无需注册任何云服务，不绑定特定大模型。智能体由你选择，健康记录由你保管。Dayfolio 用于记录和习惯管理，不提供医疗诊断。
 
-[本地启动](#本地启动) · [连接智能体](#连接智能体) · [部署与备份](docs/self-hosting.md) · [API](docs/openapi.yaml)
+[本地启动](#本地启动) · [连接智能体](#连接智能体) · [部署与备份](docs/self-hosting.md) · [普通用户体验路线图](docs/beginner-experience.md)
 
 <br clear="right">
 
@@ -27,7 +27,7 @@ Dayfolio 是开源、可自托管的个人 AI 健康助手（Personal AI Health 
 
 ## 本地启动
 
-**推荐 Docker：无需 Node.js、Supabase、R2、Vercel、Resend 或任何云账号。**
+**当前版本适合已安装 Docker 的用户，不需要云账号。** 普通用户桌面安装包正在规划，尚未发布；暂时没有 Docker 的用户需要先安装它。
 
 安装并启动 Docker Desktop 或 Docker Engine（包含 Compose），然后：
 
@@ -62,16 +62,6 @@ npm run quickstart
 
 Dayfolio 把记录规则放在 [SKILL.md](skills/dayfolio/SKILL.md) 里。助手可以从中了解怎样区分计划和事实、避免重复记录、对照目标和生成复盘。换助手时可以沿用同一份规则。
 
-| 你的助手能做什么 | 接入方式 |
-| --- | --- |
-| 同机 HTTP API（本地优先） | Docker / Node 本地版均可直接使用本机回环地址，无需云服务。 |
-| 启动本地 MCP stdio 工具 | Docker 内或本机 Node 启动 [MCP 服务](scripts/agent.mjs)，连接时下发记录规则。 |
-| 通过后端安全调用 HTTP API | 让 Bot 读取本站的 `/skill.md` 和 `/openapi.yaml`，用独立授权调用 API。适合远程助手和自建 Bot。 |
-| 安装 Agent Skills | 安装 [skills/dayfolio](skills/dayfolio)，再配置上面任一种写入方式。 |
-| 只能对话或浏览网页 | 可以了解规则。要实际保存日记，还需要支持工具调用的客户端或 Bot 后端。 |
-
-Dot 已验证 HTTPS 授权，Grok Bot 已通过本机执行 + macOS 钥匙串验证旧的本地 Docker 手动授权方式。新的本地快速配对将凭据保存在本机连接工具，不需要用户配置钥匙串或云端 Vault。其他客户端须具备已授权的本机执行或 MCP 能力。
-
 ### 第一次连接
 
 **本地 Docker / Node（推荐：免复制密钥）**
@@ -82,13 +72,26 @@ Dot 已验证 HTTPS 授权，Grok Bot 已通过本机执行 + macOS 钥匙串验
 
 无需手动复制密钥、配置环境变量、钥匙串或云端 Vault；无需开放端口。助手必须已有受信任的本机执行能力，Docker 方式需要能调用当前 Compose 项目，不能将 Docker 管理权限交给不受信任的助手。Mac 休眠时远程助手无法写入本机版。凭据仅留在本机独立私有目录，不包含在日记备份中。
 
-**兼容方式**：不支持本机执行或已经部署 HTTPS 时，可点击「开始连接」（远程版）或展开「助手无法自动连接？→ 使用连接码」（本机版），在助手安全凭据配置中保存。不要把密钥发给聊天。技术细节见[接入指南](docs/agent.md)。
+**在线版**：点击「连接新助手 → 开始连接」，复制同一段连接文字发给你的助手。第一次使用时，等助手打开安全输入框再填入连接码。更新连接仍复制同一段文字，无需重新生成连接码；若原连接已失效才重新授权。不要把连接码发到聊天里。技术细节及本机兼容方式见[接入指南](docs/agent.md)。
 
 Docker 本地版支持已有客户端通过 HTTP 访问本机端口；如果使用 stdio MCP，可让助手通过 Docker 在容器内启动 MCP 服务，详细步骤见[接入指南](docs/agent.md#docker-本机接入)。远程助手无法直接访问电脑上的 `127.0.0.1`。
 
-> 请按 Dayfolio 规则自动记录我在这里说过的、已经发生的事，对照目标，收尾时写一段复盘。
-
 Dayfolio 只接收助手主动提交的内容，无法自行读取聊天。跨会话记忆和定时复盘需要助手端支持。你可以在设置里随时撤销授权，已有日记会保留。被撤销或到期的助手下一次 API/MCP 请求会收到明确失效反馈并停止同步；断开连接时可复制不含密钥的通知给对应助手；历史失效授权保留在后台用于审计，不在日常页面显示。Dayfolio 不假装能主动推送给任意离线聊天助手。
+
+<details>
+<summary>开发者：接入能力与已验证客户端</summary>
+
+| 你的助手能做什么 | 接入方式 |
+| --- | --- |
+| 同机 HTTP API（本地优先） | Docker / Node 本地版均可直接使用本机回环地址，无需云服务。 |
+| 启动本地 MCP stdio 工具 | Docker 内或本机 Node 启动 [MCP 服务](scripts/agent.mjs)，连接时下发记录规则。 |
+| 通过后端安全调用 HTTP API | 让 Bot 读取本站的 `/skill.md` 和 `/openapi.yaml`，用独立授权调用 API。适合远程助手和自建 Bot。 |
+| 安装 Agent Skills | 安装 [skills/dayfolio](skills/dayfolio)，再配置上面任一种写入方式。 |
+| 只能对话或浏览网页 | 可以了解规则。要实际保存日记，还需要支持工具调用的客户端或 Bot 后端。 |
+
+Dot 已验证 HTTPS 授权，Grok Bot 已通过本机执行 + macOS 钥匙串验证旧的本地 Docker 手动授权方式。新的本地快速配对将凭据保存在本机连接工具，不需要用户配置钥匙串或云端 Vault。其他客户端须具备已授权的本机执行或 MCP 能力。
+
+</details>
 
 ## 数据存在哪里？
 
