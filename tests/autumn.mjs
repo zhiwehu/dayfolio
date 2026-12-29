@@ -352,6 +352,18 @@ export async function autumn({ req, get, origin, password }) {
         width,
       );
       assert(await page.locator(".moment.lit .moment-paw").first().isVisible());
+      assert(
+        await page
+          .locator(".moment.lit")
+          .first()
+          .evaluate((n) => {
+            const style = getComputedStyle(n);
+            return (
+              parseFloat(style.paddingLeft) >= 10 &&
+              parseFloat(style.paddingRight) >= 10
+            );
+          }),
+      );
       if (width === 390) {
         await page.locator(".moment.lit").first().scrollIntoViewIfNeeded();
         await preview("selected-paw");
@@ -390,8 +402,32 @@ export async function autumn({ req, get, origin, password }) {
     await page.goto(origin + "/trends");
     await page.getByText("全部", { exact: true }).click();
     await page.locator(".coverage").filter({ hasText: day }).waitFor();
-    await page.locator(".trends svg").first().waitFor();
-    await preview("trends");
+    await page.locator(".trend-plot").first().waitFor();
+    assert(await page.getByRole("heading", { name: "身体趋势" }).isVisible());
+    assert(await page.getByRole("heading", { name: "生活习惯" }).isVisible());
+    assert.equal(
+      await page.locator(".trend-card .trend-sticker").count(),
+      await page.locator(".trend-card").count(),
+    );
+    for (const width of [320, 390, 768, 1280]) {
+      await page.setViewportSize({ width, height: 900 });
+      assert.equal(
+        await page.evaluate(() => document.documentElement.scrollWidth),
+        width,
+      );
+      if (width === 390) await preview("trends-phone");
+      if (width === 1280) await preview("trends");
+    }
+    await page.setViewportSize({ width: 320, height: 900 });
+    await page.getByRole("button", { name: "自定义" }).click();
+    await page.locator(".trend-custom").waitFor();
+    assert.equal(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+      320,
+    );
+    await page.getByRole("button", { name: "全部", exact: true }).click();
+    await page.locator(".coverage").filter({ hasText: day }).waitFor();
+    await page.setViewportSize({ width: 1280, height: 900 });
     for (const [label, minutes] of [
       ["阅读", 35],
       ["冥想", 10],

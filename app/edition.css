@@ -530,7 +530,7 @@ i.reading {
   border-top: 1px solid var(--line);
 }
 .moment {
-  padding: 16px 4px;
+  padding: 16px 12px;
   border: 0;
   position: relative;
   gap: 14px;
@@ -540,8 +540,11 @@ i.reading {
 }
 .moment.lit {
   background: color-mix(in srgb, var(--highlight) 24%, var(--paper));
-  border-radius: 12px;
+  border-radius: 16px;
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--red) 22%, var(--line));
+  border-top-color: transparent;
+  margin-block: 5px;
+  padding-block: 18px;
 }
 .moment-paw {
   display: block;
@@ -867,8 +870,8 @@ dialog {
     font-size: 21px;
   }
   .moment {
-    gap: 7px;
-    padding-inline: 1px;
+    gap: 8px;
+    padding-inline: 11px;
   }
   .moment i {
     width: 23px;
@@ -1749,4 +1752,383 @@ dialog {
 .connection-receipts small {
   display: block;
   margin: 4px 0;
+}
+
+/* The trend journal: soft stickers, paper charts and an honest coverage meter. */
+.trend-page {
+  padding-top: 26px;
+  padding-bottom: 24px;
+}
+.trend-mast {
+  flex-wrap: nowrap;
+  align-items: center;
+  margin: 0 0 18px;
+  padding: 0 0 16px;
+}
+.trend-title {
+  min-width: 0;
+}
+.trend-title h1 {
+  margin: 4px 0;
+}
+.trend-title p {
+  font-size: 14px;
+  color: var(--dim);
+  letter-spacing: 0;
+}
+.trend-kicker {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  color: var(--red);
+  font-weight: 650;
+  letter-spacing: 0.12em;
+}
+.trend-kicker svg {
+  width: 17px;
+  height: 17px;
+  transform: rotate(-17deg);
+}
+.trend-mast .cat {
+  width: clamp(78px, 13vw, 106px);
+}
+.trend-range .tabs {
+  display: flex;
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 16px;
+}
+.trend-range button {
+  flex: 0 0 auto;
+  font-size: 14px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 24px;
+  background: #fffefa;
+}
+.trend-range button[aria-pressed="true"] {
+  background: var(--highlight);
+  color: var(--ink);
+  border-color: var(--ink);
+  box-shadow: 1px 2px 0 var(--ink);
+  font-weight: 700;
+}
+.trend-custom {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+.trend-custom input[type="date"] {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  padding-inline: 8px;
+}
+.trend-custom input[type="date"]::-webkit-date-and-time-value {
+  min-width: 0;
+}
+.trend-coverage {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px 18px;
+  padding: 18px 24px;
+  background: color-mix(in srgb, var(--highlight) 22%, var(--paper));
+  border: 1px solid color-mix(in srgb, var(--highlight) 45%, var(--line));
+  border-radius: 24px;
+}
+.coverage-copy {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.coverage-copy > small {
+  display: flex;
+  gap: 7px;
+  align-items: center;
+  color: var(--red);
+  font-weight: 650;
+}
+.coverage-copy svg {
+  width: 18px;
+  height: 18px;
+}
+.coverage-copy strong {
+  line-height: 1.24;
+}
+.coverage-copy strong small {
+  font-weight: 500;
+}
+.trend-coverage .cat {
+  width: 82px;
+}
+.trend-coverage .coverage-meter {
+  grid-column: 1 / -1;
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+.trend-coverage progress {
+  appearance: none;
+  -webkit-appearance: none;
+  height: 11px;
+  border: 0;
+  border-radius: 9px;
+  overflow: hidden;
+  background: #fffefa;
+}
+.trend-coverage progress::-webkit-progress-bar {
+  background: #fffefa;
+  border-radius: 9px;
+}
+.trend-coverage progress::-webkit-progress-value {
+  background: var(--red);
+  border-radius: 9px;
+}
+.trend-coverage progress::-moz-progress-bar {
+  background: var(--red);
+  border-radius: 9px;
+}
+.coverage-meter small {
+  white-space: nowrap;
+  font-size: 12px;
+}
+.trend-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  padding: 5px 3px;
+  font-size: 12px;
+  color: var(--dim);
+}
+.trend-legend span {
+  display: inline-flex;
+  gap: 5px;
+  align-items: center;
+}
+.trend-legend small {
+  font-size: 12px;
+  flex: 1 1 240px;
+}
+.legend-point {
+  height: 8px;
+  width: 8px;
+  border-radius: 50%;
+  background: var(--green);
+}
+.legend-goal {
+  width: 22px;
+  height: 0;
+  border-radius: 0;
+  background: none;
+  border-top: 2px dashed var(--red);
+}
+.trend-page .charts {
+  margin-top: 14px;
+  gap: 16px;
+}
+.trend-section-heading {
+  grid-column: 1/-1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--green);
+  padding: 3px 2px 0;
+}
+.trend-section-heading svg {
+  width: 20px;
+  flex: none;
+}
+.trend-section-heading h2 {
+  font-size: 17px;
+  margin: 0;
+  letter-spacing: 0.04em;
+}
+.trends .trend-card {
+  --trend-tint: #f7e0b9;
+  --trend-line: #9b531f;
+  padding: 18px 20px 14px;
+  background: #fffefa;
+  border: 1px solid var(--line);
+  border-radius: 21px;
+  box-shadow: 2px 3px 0 color-mix(in srgb, var(--trend-tint) 42%, transparent);
+  min-width: 0;
+  gap: 10px;
+}
+.trend-card[data-metric="water"] {
+  --trend-tint: #cce9f5;
+  --trend-line: #35617b;
+}
+.trend-card[data-metric="sleep"] {
+  --trend-tint: #e5def5;
+  --trend-line: #665098;
+}
+.trend-card[data-metric="weight"] {
+  --trend-tint: #f9dccf;
+  --trend-line: #a03f24;
+}
+.trend-card[data-metric="aerobic"] {
+  --trend-tint: #dceecf;
+  --trend-line: #426b3d;
+}
+.trend-card[data-metric="strength"] {
+  --trend-tint: #ffe4b0;
+  --trend-line: #926017;
+}
+.trend-card[data-metric="reading"] {
+  --trend-tint: #f8e7be;
+  --trend-line: #926017;
+}
+.trend-card[data-metric="meditation"] {
+  --trend-tint: #eddbec;
+  --trend-line: #8a5184;
+}
+.trends .trend-card h2:before {
+  display: none;
+}
+.trend-card-head {
+  gap: 6px;
+}
+.trends .trend-card h2 {
+  font-size: 18px;
+  margin: 0;
+  gap: 7px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.trends .trend-card h2 small {
+  font-size: 12px;
+}
+.trend-sticker {
+  width: 39px;
+  height: 39px;
+  border: 1px solid color-mix(in srgb, var(--trend-line) 20%, var(--trend-tint));
+  border-radius: 14px;
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  background: var(--trend-tint);
+  color: var(--trend-line);
+}
+.trend-sticker svg {
+  width: 22px;
+  height: 22px;
+  stroke-width: 1.8;
+}
+.trend-day-count {
+  flex: none;
+  font-size: 12px;
+  white-space: nowrap;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 22px;
+  padding: 4px 8px;
+}
+.trend-value {
+  font-size: 17px;
+  font-weight: 650;
+  margin: 0 0 2px;
+  line-height: 1.55;
+  color: var(--ink);
+}
+.trend-plot {
+  border-radius: 15px;
+  background: color-mix(in srgb, var(--trend-tint) 20%, #fffefa);
+  padding: 7px 2px 0;
+}
+.trends .trend-card summary {
+  min-height: 43px;
+  padding: 0 4px;
+}
+.trend-card details button {
+  justify-content: flex-start;
+  font-size: 14px;
+}
+.trend-actions {
+  grid-column: 1 / -1;
+}
+.trend-action-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  gap: 8px;
+}
+.trend-action-list p {
+  margin: 0;
+  padding: 10px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.trend-action-list strong {
+  display: block;
+  font-size: 20px;
+}
+.trend-missing {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 14px;
+  background: var(--wash);
+  border: 0;
+  border-radius: 14px;
+}
+.trend-missing svg {
+  width: 20px;
+  flex: none;
+  color: var(--green);
+}
+@media (max-width: 760px) {
+  .trend-page {
+    padding-top: 18px;
+  }
+  .trend-range .tabs {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 6px;
+  }
+  .trend-range button {
+    min-width: 0;
+    padding-inline: 4px;
+    font-size: 13px;
+  }
+  .trend-custom {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .trend-custom button {
+    grid-column: 1/-1;
+  }
+  .trend-coverage {
+    padding: 15px 16px;
+    gap: 8px;
+  }
+  .trend-coverage .cat {
+    width: 66px;
+  }
+  .coverage-copy strong {
+    font-size: 31px;
+  }
+  .coverage-copy span {
+    font-size: 12px;
+    width: auto;
+  }
+  .trends .trend-card {
+    padding: 15px 14px 10px;
+  }
+  .trend-day-count {
+    padding: 4px 6px;
+  }
+  .trend-sticker {
+    width: 34px;
+    height: 34px;
+    border-radius: 12px;
+  }
+  .trend-sticker svg {
+    width: 19px;
+    height: 19px;
+  }
+  .trend-section-heading {
+    padding-top: 6px;
+  }
 }
