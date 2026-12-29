@@ -1,7 +1,14 @@
 "use client";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
+import { ArrowLeft, Eye, EyeOff, Mail } from "lucide-react";
 
-export default function Recovery({ onBack }: { onBack: () => void }) {
+export default function Recovery({
+  onBack,
+  brand,
+}: {
+  onBack: () => void;
+  brand: ReactNode;
+}) {
   const [email, setEmail] = useState("");
   const [sent, setSent] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -27,7 +34,7 @@ export default function Recovery({ onBack }: { onBack: () => void }) {
         return;
       }
       setSent(true);
-      setNotice("若此邮箱已绑定账号，验证码将发送至该邮箱。");
+      setNotice("");
     } catch {
       setNotice("网络连接失败，请稍后重试。");
     } finally {
@@ -82,29 +89,68 @@ export default function Recovery({ onBack }: { onBack: () => void }) {
         }
       }}
     >
-      <h2>找回密码</h2>
-      <p>
-        {sent
-          ? "输入邮箱中收到的验证码，并设置新密码。"
-          : "输入当前绑定的登录邮箱，通过邮件验证码重设密码。"}
-      </p>
-      <label>
-        登录邮箱
-        <input
-          type="email"
-          name="email"
-          autoComplete="username"
-          required
-          maxLength={254}
-          value={email}
-          readOnly={sent}
-          disabled={busy}
-          onChange={(e) => setEmail(e.target.value)}
-        />
-      </label>
-      {sent && (
+      <div className="recovery-brand">
+        {brand}
+        <span>账户安全</span>
+      </div>
+      <div className="recovery-steps" aria-label="找回密码进度">
+        <span
+          aria-current={!sent ? "step" : undefined}
+          className={!sent ? "current" : "complete"}
+        >
+          <i>{sent ? "✓" : "1"}</i> 获取验证码
+        </span>
+        <span aria-hidden="true" className="recovery-step-line" />
+        <span
+          aria-current={sent ? "step" : undefined}
+          className={sent ? "current" : ""}
+        >
+          <i>2</i> 设置密码
+        </span>
+      </div>
+      {!sent && (
+        <div className="frontispiece recovery-art" aria-hidden="true" />
+      )}
+      <div className="recovery-heading">
+        <h2>{sent ? "设置新密码" : "找回密码"}</h2>
+        <p>
+          {sent
+            ? "填写邮件里的验证码，设置并保存新密码。"
+            : "输入绑定邮箱，找回你的私人手账。"}
+        </p>
+      </div>
+      {!sent ? (
+        <label className="recovery-field">
+          登录邮箱
+          <input
+            type="email"
+            name="email"
+            autoComplete="username"
+            required
+            maxLength={254}
+            value={email}
+            disabled={busy}
+            onChange={(e) => setEmail(e.target.value)}
+            placeholder="请输入登录邮箱"
+          />
+        </label>
+      ) : (
         <>
-          <label>
+          <input
+            type="hidden"
+            name="email"
+            value={email}
+            autoComplete="username"
+          />
+          <div className="recovery-address">
+            <Mail aria-hidden="true" />
+            <span>
+              <small>验证码接收邮箱</small>
+              <strong>{email}</strong>
+              <small>若已绑定账号，请查收验证邮件。</small>
+            </span>
+          </div>
+          <label className="recovery-field">
             邮箱验证码
             <input
               type="text"
@@ -115,11 +161,28 @@ export default function Recovery({ onBack }: { onBack: () => void }) {
               pattern="[0-9]{6,10}"
               maxLength={10}
               disabled={busy}
+              placeholder="输入邮件中的数字"
             />
           </label>
-          <label>
-            新密码
+          <div className="recovery-field">
+            <div className="recovery-field-heading">
+              <label htmlFor="recovery-new-password">新密码</label>
+              <button
+                type="button"
+                className="recovery-toggle"
+                onClick={() => setVisible(!visible)}
+                disabled={busy}
+              >
+                {visible ? (
+                  <EyeOff aria-hidden="true" />
+                ) : (
+                  <Eye aria-hidden="true" />
+                )}
+                {visible ? "隐藏密码" : "显示密码"}
+              </button>
+            </div>
             <input
+              id="recovery-new-password"
               name="password"
               type={visible ? "text" : "password"}
               autoComplete="new-password"
@@ -129,8 +192,8 @@ export default function Recovery({ onBack }: { onBack: () => void }) {
               disabled={busy}
               placeholder="至少 12 位"
             />
-          </label>
-          <label>
+          </div>
+          <label className="recovery-field">
             确认新密码
             <input
               name="repeat"
@@ -140,17 +203,12 @@ export default function Recovery({ onBack }: { onBack: () => void }) {
               minLength={12}
               maxLength={128}
               disabled={busy}
+              placeholder="再次输入新密码"
             />
           </label>
-          <button
-            type="button"
-            className="recovery-link"
-            onClick={() => setVisible(!visible)}
-            disabled={busy}
-          >
-            {visible ? "隐藏密码" : "显示密码"}
-          </button>
-          <small>请使用密码管理器保存新密码。重置后需重新登录。</small>
+          <small className="recovery-hint">
+            请先通过密码管理器保存新密码，完成后需重新登录。
+          </small>
         </>
       )}
       {notice && (
@@ -182,7 +240,7 @@ export default function Recovery({ onBack }: { onBack: () => void }) {
           disabled={busy}
           onClick={onBack}
         >
-          返回登录
+          <ArrowLeft aria-hidden="true" /> 返回登录
         </button>
       </div>
     </form>

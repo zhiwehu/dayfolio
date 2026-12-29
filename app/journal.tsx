@@ -412,7 +412,7 @@ function Login({ local }: { local: boolean }) {
   if (recover && !local)
     return (
       <div className="login">
-        <Recovery onBack={() => setRecover(false)} />
+        <Recovery onBack={() => setRecover(false)} brand={<Brand />} />
       </div>
     );
   return (

@@ -1443,21 +1443,143 @@ dialog {
 }
 
 .login .recovery-form {
+  padding: 20px 26px 22px;
   transform: none;
   gap: 12px;
   text-align: left;
+  color: var(--ink);
 }
-.recovery-form h2,
-.recovery-form p {
+.login .recovery-form .brand {
+  margin-top: 0;
+}
+.recovery-brand {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+.recovery-brand > span {
+  color: var(--dim);
+  font-size: 11px;
+  white-space: nowrap;
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  padding: 3px 8px;
+}
+.recovery-steps {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  color: var(--dim);
+}
+.recovery-steps > span:not(.recovery-step-line) {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+.recovery-steps i {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  padding: 0;
+  font-style: normal;
+}
+.recovery-steps .current {
+  color: var(--green);
+  font-weight: 650;
+}
+.recovery-steps .current i,
+.recovery-steps .complete i {
+  background: var(--wash);
+  color: var(--green);
+  border-color: var(--green);
+}
+.recovery-step-line {
+  flex: 1;
+  border-top: 1px dashed var(--line);
+  min-width: 8px;
+}
+.recovery-art {
+  aspect-ratio: 3.9/1;
+  min-height: 80px;
+  background-position: center 46%;
+}
+.recovery-heading h2 {
+  margin: 0 0 4px;
+}
+.recovery-heading p {
   margin: 0;
+  font-size: 14px;
+  color: var(--dim);
 }
-.recovery-form label {
+.recovery-field {
   display: grid;
   gap: 5px;
   min-width: 0;
+  font-size: 14px;
+  font-weight: 550;
 }
 .recovery-form input {
   font-size: 16px;
+}
+.recovery-address {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  background: var(--wash);
+  border-radius: 12px;
+  min-width: 0;
+}
+.recovery-address svg {
+  width: 21px;
+  flex: none;
+  color: var(--green);
+}
+.recovery-address > span {
+  min-width: 0;
+}
+.recovery-address small,
+.recovery-address strong {
+  display: block;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.recovery-address strong {
+  font-size: 14px;
+}
+.recovery-address small {
+  font-size: 11px;
+}
+.recovery-field-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.recovery-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--green);
+  font-size: 12px;
+  padding: 0 4px;
+  min-height: 30px;
+}
+.recovery-toggle svg {
+  width: 16px;
+}
+.login .recovery-hint {
+  text-align: left;
+  font-size: 12px;
+  line-height: 1.45;
 }
 .recovery-actions {
   display: flex;
@@ -1468,15 +1590,32 @@ dialog {
 .recovery-link {
   min-height: 44px;
   color: var(--green);
-  text-decoration: underline;
-  text-underline-offset: 3px;
+  text-decoration: none;
   justify-content: center;
+  gap: 5px;
+}
+.recovery-link svg {
+  width: 15px;
 }
 .recovery-notice {
   overflow-wrap: anywhere;
   background: var(--wash);
-  padding: 10px;
+  padding: 9px 10px;
   border-radius: 10px;
+  font-size: 13px;
+  margin: 0;
+}
+@media (max-width: 380px) {
+  .login .recovery-form {
+    padding: 16px 18px 18px;
+    gap: 10px;
+  }
+  .recovery-brand > span {
+    display: none;
+  }
+  .recovery-actions {
+    gap: 0;
+  }
 }
 
 /* Pairing is one guided action; transport-specific details remain optional. */

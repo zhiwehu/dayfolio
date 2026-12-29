@@ -99,9 +99,28 @@ test("cloud login recovery UI validates and never persists credentials", async (
   });
   await page.goto(origin + "/login");
   await page.getByRole("button", { name: "忘记密码？" }).click();
+  assert(await page.locator(".recovery-form .brand").isVisible());
+  assert.equal(
+    (
+      await page.locator(".recovery-steps [aria-current=step]").innerText()
+    ).replace(/\s+/g, " "),
+    "1 获取验证码",
+  );
   await page.getByLabel("登录邮箱").fill(email);
   await page.getByRole("button", { name: "发送验证码" }).click();
   await page.getByLabel("邮箱验证码").waitFor();
+  assert(await page.locator(".recovery-form .brand").isVisible());
+  assert(await page.locator(".recovery-address").isVisible());
+  assert.equal(
+    await page.locator(".recovery-form input[type=email]").count(),
+    0,
+  );
+  assert.equal(
+    (
+      await page.locator(".recovery-steps [aria-current=step]").innerText()
+    ).replace(/\s+/g, " "),
+    "2 设置密码",
+  );
   assert.equal(requests, 1);
   for (const width of [320, 390, 430]) {
     await page.setViewportSize({ width, height: 800 });
