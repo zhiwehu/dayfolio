@@ -63,6 +63,27 @@ paths:
       responses:
         '200': {description: Returns pending=true if email confirmation is required}
         default: {$ref: '#/components/responses/Error'}
+  /account/verify-email:
+    post:
+      operationId: verifyEmailChange
+      security: [{session: []}]
+      description: Verify one email_change code against the authenticated owner's current or pending email. Supabase Secure email change must be enabled. On completion all Dayfolio browser sessions are invalidated.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [side, target, code]
+              additionalProperties: false
+              properties:
+                side: {type: string, enum: [current, new]}
+                target: {type: string, format: email, description: Expected pending address to reject stale requests}
+                code: {type: string, pattern: '^[0-9]{6,10}$', writeOnly: true}
+      responses:
+        '200': {description: Returns pending=true until Supabase confirms the change}
+        '409': {description: No matching pending change}
+        default: {$ref: '#/components/responses/Error'}
   /backup/full:
     post:
       operationId: fullBackupManifest

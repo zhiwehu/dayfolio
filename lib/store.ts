@@ -200,6 +200,39 @@ export async function changeAccount(
     data.user?.email?.toLowerCase() !== change.email.toLowerCase()
   );
 }
+// Supabase returns a message (no user/session) after the first of two confirmations.
+export async function verifyEmailChange(
+  identity: { email?: string; pending?: string } | null,
+  target: string,
+  side: "current" | "new",
+  code: string,
+) {
+  if (
+    local ||
+    !identity?.email ||
+    !identity.pending ||
+    identity.pending.toLowerCase() !== target.toLowerCase()
+  )
+    return fail(409, "email_change_stale");
+  const { data, error } = await auth().auth.verifyOtp({
+    type: "email_change",
+    email: side === "current" ? identity.email : identity.pending,
+    token: code,
+  });
+  if (error) {
+    if (error.status === 429) fail(429, "rate");
+    if (error.status && error.status >= 500) fail(503, "unavailable");
+    return fail(400, "invalid_email_code");
+  }
+  if (!data.user && !data.session) return true;
+  if (
+    !data.user ||
+    data.user.id !== owner ||
+    data.user.email?.toLowerCase() !== identity.pending.toLowerCase()
+  )
+    return fail(409, "email_change_stale");
+  return false;
+}
 const bucket = env.R2_BUCKET_NAME;
 function client() {
   return new S3Client({

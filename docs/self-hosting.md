@@ -22,6 +22,21 @@ npm run local
 
 云端登录后在「个人设置 → 登录与安全」修改邮箱或密码。两项操作都需要当前密码。请在 Supabase Auth 中配置自己的站点地址和允许的登录回跳地址 `APP_ORIGIN/login`，确认邮件服务能向所需邮箱投递。按新旧邮箱收到的提示完成邮箱变更。保持原所有者 UUID，无需迁移日记。
 
+### 新旧邮箱验证码
+
+1. 在 Supabase Authentication → Sign In / Providers → Email 开启 **Confirm email** 和 **Secure email change**，保持两边都需要确认。建议验证码长度设为 8 位。验证时效和发送频率由 Supabase 控制。
+2. 在 Authentication → Emails → SMTP Settings 配置能向两边投递的[自定义 SMTP](https://supabase.com/docs/guides/auth/auth-smtp)。默认邮件服务仅限项目团队成员。凭据只填在提供方控制台。
+3. 在 Emails → Change email address 使用下方[验证码模板](https://supabase.com/docs/guides/auth/auth-email-templates)，主题填「Dayfolio · 更换登录邮箱」。保留 `{{ .Token }}`，删除确认链接。不要更改登录、注册或找回密码的模板。
+
+```html
+<h2>Dayfolio · 更换登录邮箱</h2>
+<p>请在手账的「登录与安全」中，将下方验证码填入本收件地址对应的输入框。</p>
+<p style="font-size:28px;letter-spacing:4px">{{ .Token }}</p>
+<p>请勿转发验证码。如果你没有申请更换邮箱，请忽略本邮件并检查账户安全。</p>
+```
+
+在独立测试项目中使用两个受控地址验证。确认一边后应继续使用旧邮箱，另一边完成后手账会退出登录。刷新页面后可从「修改邮箱」继续验证剩余地址。过期时可重新输入当前密码申请发送，以最新邮件为准。旧版链接模板不会自动变成验证码。
+
 日记日期栏的下载按钮导出当前日期和选中的漫画版本。浏览器将页面绘制为高清图片并打包进 A4 PDF，文字不可选取。文件含个人信息，图片按版面缩放，保留原始文件请使用完整备份。
 
 ## 备份及恢复（当前仅手动）

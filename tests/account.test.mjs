@@ -36,6 +36,26 @@ test("cloud account changes reauthenticate the owner and keep email confirmation
         token_type: "bearer",
       });
     }
+    if (target.pathname === "/auth/v1/verify") {
+      assert.equal(body.type, "email_change");
+      if (body.token === "01234567") {
+        assert.equal(body.email, email);
+        return Response.json({ msg: "One confirmation accepted", code: "200" });
+      }
+      if (body.token === "12345678") {
+        assert.equal(body.email, newEmail);
+        return Response.json({
+          user: { ...user, email: newEmail },
+          access_token: "synthetic",
+          refresh_token: "unused",
+          expires_in: 3600,
+        });
+      }
+      return Response.json(
+        { message: "expired", code: "otp_expired" },
+        { status: 403 },
+      );
+    }
     assert.equal(target.pathname, "/auth/v1/user");
     assert.equal(opts.method, "PUT");
     assert.equal(
@@ -52,14 +72,35 @@ test("cloud account changes reauthenticate the owner and keep email confirmation
     );
     return Response.json({ ...user, new_email: body.email });
   });
-  const { changeAccount } = await import("../lib/store.ts");
+  const { changeAccount, verifyEmailChange } = await import("../lib/store.ts");
   assert.equal(await changeAccount(email, current, { email: newEmail }), true);
+  const identity = { email, pending: newEmail };
+  await assert.rejects(
+    verifyEmailChange(identity, "other@example.org", "new", "12345678"),
+    /email_change_stale/,
+  );
+  await assert.rejects(
+    verifyEmailChange(identity, newEmail, "new", "99999999"),
+    /invalid_email_code/,
+  );
+  assert.equal(
+    await verifyEmailChange(identity, newEmail, "current", "01234567"),
+    true,
+  );
+  assert.equal(
+    await verifyEmailChange(identity, newEmail, "new", "12345678"),
+    false,
+  );
   const password = randomUUID();
   assert.equal(await changeAccount(email, current, { password }), false);
   user = { ...user, id: randomUUID() };
   await assert.rejects(
     changeAccount(email, current, { email: newEmail }),
     /login_failed/,
+  );
+  await assert.rejects(
+    verifyEmailChange(identity, newEmail, "new", "12345678"),
+    /email_change_stale/,
   );
   assert.deepEqual(updates, [
     { email: newEmail },

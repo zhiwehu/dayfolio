@@ -24,6 +24,7 @@ import {
   fail,
   login,
   changeAccount,
+  verifyEmailChange,
   session,
   read,
   put,
@@ -70,7 +71,7 @@ async function handle(r: NextRequest) {
       r.headers.get("origin") !== origin
     )
       fail(403, "origin");
-    const sensitive = path === "backup/full" || path === "account";
+    const sensitive = path === "backup/full" || p === "account";
     const k =
       Math.floor(Date.now() / 60000) +
       ":" +
@@ -184,6 +185,23 @@ async function handle(r: NextRequest) {
             "Cache-Control": "private, no-store",
           },
         });
+      }
+      if (post && path === "account/verify-email") {
+        allow();
+        const { target, side, code } = z
+          .strictObject({
+            target: z.email().max(254),
+            side: z.enum(["current", "new"]),
+            code: z.string().regex(/^[0-9]{6,10}$/),
+          })
+          .parse(input);
+        const pending = await verifyEmailChange(identity, target, side, code);
+        const out = json({ pending });
+        if (!pending) {
+          b.sessions = [];
+          out.cookies.delete(cookieName);
+        }
+        return out;
       }
       if (post && path === "account") {
         allow();

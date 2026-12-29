@@ -115,6 +115,26 @@ test("isolated local production server", async (t) => {
     });
     agent = { authorization: "Bearer " + auth.token };
     tokenId = auth.id;
+    const proof = {
+      side: "current",
+      target: "new@example.org",
+      code: "01234567",
+    };
+    await req("account/verify-email", proof, {}, 401);
+    await req("account/verify-email", proof, agent, 403);
+    await req(
+      "account/verify-email",
+      proof,
+      { ...owner, origin: "https://invalid.example" },
+      403,
+    );
+    await req(
+      "account/verify-email",
+      { ...proof, code: "invalid" },
+      owner,
+      400,
+    );
+    await req("account/verify-email", proof, owner, 409);
     await req(
       "account",
       { current: password, change: { password: randomUUID() } },
@@ -600,6 +620,59 @@ test("isolated local production server", async (t) => {
           320,
         );
         await page.getByText("修改密码", { exact: true }).click();
+        // Exercise the cloud UI with synthetic responses, never contacting Supabase.
+        const security = await browser.newPage({
+          viewport: { width: 320, height: 800 },
+        });
+        security.setDefaultTimeout(5000);
+        await security.context().addCookies(await page.context().cookies());
+        await security.route("**/api/v1/settings", async (route) => {
+          const original = await route.fetch();
+          await route.fulfill({
+            json: {
+              ...(await original.json()),
+              local: false,
+              email: "old@example.org",
+            },
+          });
+        });
+        await security.route("**/api/v1/account", (route) =>
+          route.fulfill({ json: { pending: true } }),
+        );
+        await security.route("**/api/v1/account/verify-email", (route) => {
+          const { side, code, target } = route.request().postDataJSON();
+          assert.equal(target, "new@example.org");
+          return code === "11111111"
+            ? route.fulfill({
+                status: 400,
+                json: { error: { code: "invalid_email_code" } },
+              })
+            : route.fulfill({ json: { pending: side === "current" } });
+        });
+        await security.goto(origin + "/settings");
+        await security.getByRole("button", { name: "修改邮箱" }).click();
+        await security.getByLabel("当前密码").fill(randomUUID());
+        await security
+          .getByLabel("新邮箱", { exact: true })
+          .fill("new@example.org");
+        await security.getByRole("button", { name: "发送验证邮件" }).click();
+        await security.getByLabel(/原邮箱验证码/).fill("11111111");
+        await security.getByRole("button", { name: "验证原邮箱" }).click();
+        await security.getByText(/原邮箱验证码错误/).waitFor();
+        await security.getByLabel(/原邮箱验证码/).fill("01234567");
+        await security.getByRole("button", { name: "验证原邮箱" }).click();
+        await security.getByText(/原邮箱已验证/).waitFor();
+        assert.equal(
+          await security.evaluate(() => document.documentElement.scrollWidth),
+          320,
+        );
+        await security.route("**/login?changed=email", (route) =>
+          route.fulfill({ contentType: "text/html", body: "signed out" }),
+        );
+        await security.getByLabel(/新邮箱验证码/).fill("12345678");
+        await security.getByRole("button", { name: "验证新邮箱" }).click();
+        await security.waitForURL(origin + "/login?changed=email");
+        await security.close();
         const issue = page.getByText("授权对话助手 · 30 天", { exact: true });
         const before = (await get("settings")).tokens.length;
         await issue.click();
