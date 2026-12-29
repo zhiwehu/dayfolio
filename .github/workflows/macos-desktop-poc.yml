@@ -1,6 +1,16 @@
 name: macOS desktop prototype
 on:
   workflow_dispatch:
+  pull_request:
+    paths:
+      - "desktop/macos/**"
+      - "scripts/desktop-local.mjs"
+      - "scripts/local.mjs"
+      - "next.config.mjs"
+      - "app/**"
+      - "lib/**"
+      - "skills/dayfolio/**"
+      - ".github/workflows/macos-desktop-poc.yml"
   push:
     branches: ["dot/macos-desktop-poc"]
 permissions:

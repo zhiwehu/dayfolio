@@ -37,6 +37,14 @@ async function request(path, body, method=body ? "POST" : "GET") {
   return r.json();
 }
 assert.equal((await request("health")).status,"ok");
+// Browser requests for metadata and the skill used to mutate the signed .app.
+for (let i=0;i<2;i++) {
+  for (const path of ["/manifest.webmanifest", "/skill.md", "/openapi.yaml", "/login", "/settings"]) {
+    const response=await fetch(base+path);
+    assert.equal(response.ok,true,path);
+    await response.arrayBuffer();
+  }
+}
 assert.equal((await fetch(url+"settings")).status,401);
 const password="prototype-fixture-only-2026";
 await request("setup",{password});
@@ -58,3 +66,10 @@ try { run(); assert.fail("Revoked connection should stop"); } catch (error) {
 }
 console.log("PASS: bundled runtime, owner setup, app-owned assistant helper, repeat connect, revoke");
 JS
+# Stop the isolated runtime and verify no browser request invalidated the sealed bundle.
+kill -TERM "$server_pid"
+wait "$server_pid" || true
+server_pid=""
+codesign --verify --deep --strict --verbose=2 "$app"
+[[ "$(/usr/libexec/PlistBuddy -c 'Print LSUIElement' "$app/Contents/Info.plist")" == false ]]
+echo "PASS: sealed bundle remains valid after browsing; Dock app enabled"

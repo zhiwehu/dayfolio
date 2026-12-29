@@ -17,13 +17,19 @@ final class DayfolioLauncher: NSObject, NSApplicationDelegate {
         let app = NSApplication.shared
         let delegate = DayfolioLauncher()
         app.delegate = delegate
-        app.setActivationPolicy(.accessory)
+        app.setActivationPolicy(.regular)
         withExtendedLifetime(delegate) { app.run() }
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        statusItem.button?.title = "🐾 Dayfolio"
+        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        if let image = NSImage(systemSymbolName: "book.closed", accessibilityDescription: "Dayfolio") {
+            image.isTemplate = true
+            statusItem.button?.image = image
+        } else {
+            statusItem.button?.title = "🐾"
+        }
+        statusItem.button?.toolTip = "Dayfolio · 打开手账或退出"
         let menu = NSMenu()
         menu.autoenablesItems = false
         statusMenu = NSMenuItem(title: "正在打开手账…", action: nil, keyEquivalent: "")
@@ -38,6 +44,22 @@ final class DayfolioLauncher: NSObject, NSApplicationDelegate {
         quit.target = self
         menu.addItem(quit)
         statusItem.menu = menu
+
+        // A compact menu item can still be hidden behind the MacBook notch.
+        // Keep the normal Dock icon and app menu so Quit remains accessible.
+        let mainMenu = NSMenu()
+        let appItem = NSMenuItem(title: "Dayfolio", action: nil, keyEquivalent: "")
+        let appMenu = NSMenu(title: "Dayfolio")
+        let appOpen = NSMenuItem(title: "打开手账", action: #selector(openJournal), keyEquivalent: "o")
+        appOpen.target = self
+        appMenu.addItem(appOpen)
+        appMenu.addItem(.separator())
+        let appQuit = NSMenuItem(title: "退出 Dayfolio", action: #selector(quitJournal), keyEquivalent: "q")
+        appQuit.target = self
+        appMenu.addItem(appQuit)
+        appItem.submenu = appMenu
+        mainMenu.addItem(appItem)
+        NSApp.mainMenu = mainMenu
         launch()
     }
 
