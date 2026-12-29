@@ -2316,3 +2316,113 @@ dialog {
 .connection .grant-reconnect-hint {
   padding-bottom: 8px;
 }
+
+/* PDF export feels like a stamped stationery tab, not a bare toolbar glyph. */
+.controls .pdf-download {
+  flex: 0 0 auto;
+  min-height: 44px;
+  gap: 7px;
+  padding: 4px 11px 4px 5px;
+  border: 1px solid var(--line);
+  background: var(--wash);
+  color: var(--green);
+  border-radius: 16px 14px 17px 13px;
+  box-shadow: 1px 2px 0 var(--line);
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+  letter-spacing: 0.02em;
+}
+.pdf-sticker {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  flex: none;
+  background: var(--highlight);
+  color: var(--ink);
+  border-radius: 11px 9px 12px 10px;
+}
+.pdf-sticker svg {
+  width: 18px;
+  height: 18px;
+  stroke-width: 2;
+}
+.controls .pdf-download:not(:disabled):hover {
+  background: var(--highlight);
+}
+.controls .pdf-download:not(:disabled):active {
+  box-shadow: none;
+  transform: translateY(1px);
+}
+.controls .pdf-download:focus-visible,
+.github-link:focus-visible {
+  outline: 2px solid var(--green);
+  outline-offset: 3px;
+}
+.controls .pdf-download:disabled {
+  opacity: 0.55;
+  box-shadow: none;
+}
+.dayfolio-about {
+  margin-top: 20px;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+.dayfolio-about h2 {
+  margin: 0 0 4px;
+}
+.dayfolio-about p {
+  margin: 0;
+  color: var(--dim);
+  font-size: 14px;
+}
+.github-link {
+  flex: none;
+  align-items: center;
+  color: var(--green);
+  background: var(--wash);
+  border: 1px solid var(--line);
+  padding: 8px 13px;
+  border-radius: 14px;
+  font-size: 14px;
+  font-weight: 650;
+}
+.github-link:hover {
+  background: var(--highlight);
+}
+.github-link svg {
+  width: 17px;
+  height: 17px;
+  flex: none;
+}
+@media (max-width: 600px) {
+  .dayfolio-about {
+    align-items: stretch;
+    flex-direction: column;
+  }
+  .github-link {
+    justify-content: flex-start;
+  }
+  .github-link svg:last-child {
+    margin-left: auto;
+  }
+}
+@media (max-width: 380px) {
+  .controls .pdf-download {
+    padding: 4px 7px 4px 4px;
+    gap: 4px;
+    font-size: 12px;
+  }
+  .pdf-sticker {
+    width: 25px;
+    height: 25px;
+  }
+  .pdf-sticker svg {
+    width: 15px;
+    height: 15px;
+  }
+}

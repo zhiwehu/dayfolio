@@ -871,6 +871,22 @@ test("isolated local production server", async (t) => {
             await page.evaluate(() => document.documentElement.scrollWidth),
             width,
           );
+          const pdf = page.getByRole("button", { name: "导出当天 PDF" });
+          assert(await pdf.isVisible());
+          assert.match(await pdf.innerText(), /PDF/);
+          assert(
+            await pdf.evaluate((el) => {
+              const box = el.getBoundingClientRect();
+              const bar = el.closest(".datebar").getBoundingClientRect();
+              return (
+                box.width >= 44 &&
+                box.height >= 44 &&
+                box.left >= bar.left - 1 &&
+                box.right <= bar.right + 1
+              );
+            }),
+            "PDF button is easy to tap and fits at " + width,
+          );
           await page.getByLabel("日历").click();
           await page.keyboard.press("Escape");
         }
@@ -878,6 +894,12 @@ test("isolated local production server", async (t) => {
         await page.getByLabel("个人设置").click();
         assert.equal(await page.locator("dialog").count(), 0);
         await page.locator("#connection").waitFor();
+        const github = page.getByRole("link", { name: "GitHub · 开源项目" });
+        assert.equal(
+          await github.getAttribute("href"),
+          "https://github.com/zhiwehu/dayfolio",
+        );
+        assert.equal(await github.getAttribute("target"), "_blank");
         assert.equal(await page.locator(".sync").count(), 0);
         await page.goBack();
         await page.locator(".folio").waitFor();

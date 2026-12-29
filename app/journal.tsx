@@ -967,6 +967,7 @@ export default function Journal({
                   今天
                 </button>
                 <button
+                  className="pdf-download"
                   aria-label="导出当天 PDF"
                   title="导出当天 PDF"
                   aria-busy={printing}
@@ -977,11 +978,14 @@ export default function Journal({
                   }
                   onClick={exportDay}
                 >
-                  {printing ? (
-                    <LoaderCircle className="pdf-spin" />
-                  ) : (
-                    <FileDown />
-                  )}
+                  <span className="pdf-sticker" aria-hidden="true">
+                    {printing ? (
+                      <LoaderCircle className="pdf-spin" />
+                    ) : (
+                      <FileDown />
+                    )}
+                  </span>
+                  <span>{printing ? "生成中" : "PDF"}</span>
                 </button>
               </div>
 

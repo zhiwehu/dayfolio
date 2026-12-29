@@ -4,7 +4,7 @@ import { api } from "./journal";
 import Account from "./account";
 import Connection from "./connection";
 import PageLoad from "./pageload";
-import { LogOut } from "lucide-react";
+import { ArrowUpRight, Code, LogOut } from "lucide-react";
 import Goals from "./goals";
 import FullBackup from "./full-backup";
 export default function Settings({
@@ -153,6 +153,27 @@ export default function Settings({
           {msg}
         </form>
       </div>
+      <section
+        className="paper dayfolio-about"
+        aria-labelledby="dayfolio-about-title"
+      >
+        <div>
+          <h2 id="dayfolio-about-title">关于 Dayfolio</h2>
+          <p>
+            把生活点滴留成一本自己的手账。Dayfolio 是开源项目，欢迎了解和参与。
+          </p>
+        </div>
+        <a
+          className="github-link"
+          href="https://github.com/zhiwehu/dayfolio"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          <Code aria-hidden="true" />
+          <span>GitHub · 开源项目</span>
+          <ArrowUpRight aria-hidden="true" />
+        </a>
+      </section>
       <button
         className="signout"
         onClick={async () => {
