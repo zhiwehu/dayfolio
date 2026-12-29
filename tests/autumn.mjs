@@ -337,9 +337,36 @@ export async function autumn({ req, get, origin, password }) {
     }
     await page.locator(".chapters button").last().click();
     assert.match(await page.locator(".moment.lit").innerText(), /灯下读完/);
+    assert.equal(
+      await page.getByRole("img", { name: "选中的记录" }).count(),
+      await page.locator(".moment.lit").count(),
+    );
+    assert.equal(
+      await page.locator(".moment:not(.lit) .moment-paw").count(),
+      0,
+    );
+    for (const width of [320, 390, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      assert.equal(
+        await page.evaluate(() => document.documentElement.scrollWidth),
+        width,
+      );
+      assert(await page.locator(".moment.lit .moment-paw").first().isVisible());
+      if (width === 390) {
+        await page.locator(".moment.lit").first().scrollIntoViewIfNeeded();
+        await preview("selected-paw");
+      }
+    }
+    await page.locator(".chapters button").last().click();
+    assert.equal(await page.locator(".moment-paw").count(), 0);
     await page.locator(".moment summary").click();
     assert.match(await page.locator(".moment details").innerText(), /深睡/);
-    await page.getByLabel("查看漫画版本").selectOption("1");
+    assert.equal(await page.getByLabel("查看漫画版本").count(), 0);
+    assert.equal(
+      await page.locator(".art img").getAttribute("src"),
+      "/api/v1/media/" + second.media_id + "/access",
+    );
+    assert.equal((await get(path)).comics.length, 2);
     await page.locator(".evidence button").first().click();
     await page.locator(".viewer img").evaluate((n) => n.decode());
     const [download] = await Promise.all([
@@ -408,6 +435,7 @@ export async function autumn({ req, get, origin, password }) {
     await preview("seaside");
     await page.locator(".day-scale button").last().click();
     assert.match(await page.locator(".moment.lit").innerText(), /灯下读完/);
+    assert(await page.locator(".moment.lit .moment-paw").first().isVisible());
     await page.getByRole("button", { name: /下一篇/ }).click();
     await page.getByLabel("放大漫画").waitFor();
   } finally {

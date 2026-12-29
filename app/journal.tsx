@@ -33,6 +33,7 @@ import {
   ZoomOut,
   LockKeyhole,
   Settings2,
+  PawPrint,
 } from "lucide-react";
 import {
   today,
@@ -516,8 +517,7 @@ export default function Journal({
     [msg, say] = state(""),
     [month, setMonth] = state(d.slice(0, 7) + "-01"),
     [panel, choose] = state(-1),
-    [picked, pick] = state<string>(),
-    [version, setVersion] = state(0);
+    [picked, pick] = state<string>();
   const [printing, setPrinting] = state(false);
   const [ink, setInk] = state<Ink>("ocean");
   effect(() => {
@@ -555,7 +555,6 @@ export default function Journal({
       close();
       choose(-1);
       pick(undefined);
-      setVersion(0);
       setPage(section);
       if (section === "journal") {
         const target = date.safeParse(day).success ? day : today();
@@ -637,7 +636,6 @@ export default function Journal({
     }
     choose(-1);
     pick(undefined);
-    setVersion(0);
     history.pushState({}, "", "/" + p + (p === "journal" ? "/" + day : ""));
     window.scrollTo(0, 0);
   };
@@ -648,7 +646,7 @@ export default function Journal({
   };
   const a = data || { ...blank(), media: [], dates: [], goals: {} },
     events: Entry[] = [...a.events].sort(chronological),
-    comic = a.comics[version] || a.comics[0],
+    comic = a.comics[0],
     photos: Photo[] = a.media
       .filter((m: Photo) => m.kind !== "comic")
       .sort((a: Photo, b: Photo) =>
@@ -1120,23 +1118,6 @@ export default function Journal({
                       (comic && comic.source_revision !== a.revision)) && (
                       <small>漫画待更新</small>
                     )}
-                    {a.comics.length > 1 && (
-                      <select
-                        aria-label="查看漫画版本"
-                        value={version}
-                        onChange={(e) => {
-                          setVersion(+e.target.value);
-                          choose(-1);
-                          pick(undefined);
-                        }}
-                      >
-                        {a.comics.map((x: any, i: number) => (
-                          <option key={i} value={i}>
-                            {x.generation_source} · {i + 1}
-                          </option>
-                        ))}
-                      </select>
-                    )}
                   </div>
                 </section>
 
@@ -1158,6 +1139,9 @@ export default function Journal({
                       </h2>
                       {rows.map(({ id, items, images, occurred_at: t }, i) => {
                         const e = items[0];
+                        const selected = items.some((x) =>
+                          focus?.linked_event_ids.includes(x.id),
+                        );
                         const texts = [
                           ...new Set(items.map((x) => x.raw_text)),
                         ];
@@ -1167,19 +1151,20 @@ export default function Journal({
                               group(rows[i - 1].occurred_at) !== group(t)) && (
                               <DayPart name={group(t)} />
                             )}
-                            <div
-                              className={
-                                items.some((x) =>
-                                  focus?.linked_event_ids.includes(x.id),
-                                )
-                                  ? "moment lit"
-                                  : "moment"
-                              }
-                            >
+                            <div className={selected ? "moment lit" : "moment"}>
                               <time>
                                 {t ? clock(t) : "—"}
                                 {e && !e.occurred_at && e.received_at && (
                                   <small>记录时间</small>
+                                )}
+                                {selected && (
+                                  <PawPrint
+                                    className="moment-paw"
+                                    role="img"
+                                    aria-label="选中的记录"
+                                    fill="currentColor"
+                                    strokeWidth={1.3}
+                                  />
                                 )}
                               </time>
                               <Icon k={e?.kind ?? "life"} />
