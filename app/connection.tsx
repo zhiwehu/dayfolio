@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
-import { CheckCircle2, MessageCircleHeart, Plus } from "lucide-react";
+import { CheckCircle2, Copy, MessageCircleHeart, Plus, X } from "lucide-react";
 import { api } from "./journal";
 
 type Pairing = { id: string; name: string; expires: number };
@@ -43,7 +43,7 @@ function CopyButton({
           }
         }}
       >
-        {label}
+        <Copy aria-hidden="true" /> {label}
       </button>
       {feedback && <small aria-live="polite">{feedback}</small>}
       {failed && !secret && <code>{text}</code>}
@@ -126,7 +126,7 @@ export default function Connection({
       await api("pairing/" + (approve ? "approve" : "deny"), { id: p.id });
       setNotice(
         approve
-          ? "已允许连接。请告诉智能体完成连接检查；尚未开启自动记录。"
+          ? "已允许连接。回到助手的聊天窗口，完成连接检查。"
           : "已拒绝连接请求。",
       );
       if (approve) {
@@ -195,19 +195,21 @@ export default function Connection({
   }
   return (
     <div className="agent-connect">
-      <div className="connection-welcome">
-        <span className="connection-welcome-icon">
-          <MessageCircleHeart aria-hidden="true" />
-        </span>
-        <div>
-          <strong>边聊边记，不用填表</strong>
-          <p>连接你常用的 AI 助手，它就能把你分享的生活点滴记进手账。</p>
+      {active.length === 0 && !waiting && !issued && !creating && (
+        <div className="connection-welcome">
+          <span className="connection-welcome-icon">
+            <MessageCircleHeart aria-hidden="true" />
+          </span>
+          <div>
+            <strong>边聊边记，不用填表</strong>
+            <p>连接常用的 AI 助手，把你分享的生活点滴记进手账。</p>
+          </div>
+          <div className="connection-example" aria-label="记录示例">
+            <span>你：刚喝了 300 毫升水</span>
+            <span>助手：已帮你记下 💧</span>
+          </div>
         </div>
-        <div className="connection-example" aria-label="记录示例">
-          <span>你：刚喝了 300 毫升水</span>
-          <span>助手：已帮你记下 💧</span>
-        </div>
-      </div>
+      )}
       {justRevoked && (
         <section className="revoked-notice" aria-label="撤销授权通知">
           <strong>
@@ -264,66 +266,92 @@ export default function Connection({
       )}
       {visibleGrants.length > 0 && (
         <div className="grant-list">
-          <strong>我的助手 · {visibleGrants.length}</strong>
-          <small className="grant-reconnect-hint">
-            第一次连接或更新时，都把连接文字发给对应的助手。
-          </small>
+          <div className="grant-list-heading">
+            <strong>
+              我的助手 <span>{visibleGrants.length}</span>
+            </strong>
+            <small>复制连接文字，发给对应助手即可检查或更新。</small>
+          </div>
           {visibleGrants.map((t) => (
-            <div className="between grant" key={t.id}>
-              <div>
-                <span className="grant-title">
-                  <strong>{t.name}</strong>
-                  <span
-                    className={"grant-status" + (t.last_used_at ? " used" : "")}
-                  >
-                    {t.last_used_at ? "已记录过" : "等待首次记录"}
-                  </span>
+            <article className="grant grant-card" key={t.id}>
+              <div className="grant-identity">
+                <span className="grant-avatar">
+                  <MessageCircleHeart aria-hidden="true" />
                 </span>
-                <small>
-                  {t.last_used_at
-                    ? "最近记录 " +
-                      new Date(t.last_used_at).toLocaleString("zh-CN", {
-                        timeZone: "Asia/Shanghai",
-                        month: "numeric",
-                        day: "numeric",
-                        hour: "2-digit",
-                        minute: "2-digit",
-                      })
-                    : t.scopes.includes("journal:write")
-                      ? "连接后，助手可帮你记录生活"
-                      : "只允许查看摘要"}
-                </small>
+                <div className="grant-name">
+                  <span className="grant-title">
+                    <strong>{t.name}</strong>
+                    <span
+                      className={
+                        "grant-status" + (t.last_used_at ? " used" : "")
+                      }
+                    >
+                      {!t.scopes.includes("journal:write")
+                        ? "只读授权"
+                        : t.last_used_at
+                          ? "已记录"
+                          : "已授权 · 待首次记录"}
+                    </span>
+                  </span>
+                  <small>
+                    {t.last_used_at
+                      ? "最近记录 " +
+                        new Date(t.last_used_at).toLocaleString("zh-CN", {
+                          timeZone: "Asia/Shanghai",
+                          month: "numeric",
+                          day: "numeric",
+                          hour: "2-digit",
+                          minute: "2-digit",
+                        })
+                      : t.scopes.includes("journal:write")
+                        ? "回到助手的聊天窗口，试着记录一件小事。"
+                        : "只允许查看摘要。"}
+                  </small>
+                </div>
+              </div>
+              <div className="grant-actions">
                 <div className="grant-reconnect">
                   <CopyButton
                     text={connectionPrompt(t.name)}
                     label="复制连接文字"
                   />
                 </div>
-                <details className="grant-info">
-                  <summary>连接详情</summary>
-                  <small>
-                    编号 {t.id.slice(0, 8)} ·{" "}
-                    {t.scopes.includes("journal:write")
-                      ? "可记录"
-                      : "只读或受限"}{" "}
-                    ·{" "}
-                    {new Date(t.expires).toLocaleDateString("zh-CN", {
-                      timeZone: "Asia/Shanghai",
-                    })}{" "}
-                    到期
-                  </small>
-                </details>
+                <button
+                  className="grant-disconnect"
+                  type="button"
+                  disabled={busy}
+                  aria-label={"断开 " + t.name + " " + t.id.slice(0, 8)}
+                  onClick={() => revoke(t)}
+                >
+                  断开
+                </button>
               </div>
-              <button
-                type="button"
-                disabled={busy}
-                aria-label={"断开 " + t.name + " " + t.id.slice(0, 8)}
-                onClick={() => revoke(t)}
-              >
-                断开
-              </button>
-            </div>
+              <details className="grant-info">
+                <summary>连接详情</summary>
+                <small>
+                  编号 {t.id.slice(0, 8)} ·{" "}
+                  {t.scopes.includes("journal:write") ? "可记录" : "只读或受限"}{" "}
+                  ·{" "}
+                  {new Date(t.expires).toLocaleDateString("zh-CN", {
+                    timeZone: "Asia/Shanghai",
+                  })}{" "}
+                  到期
+                </small>
+              </details>
+            </article>
           ))}
+        </div>
+      )}
+      {notice && !justRevoked && (
+        <div className="connection-notice" role="status">
+          <span>{notice}</span>
+          <button
+            type="button"
+            aria-label="关闭连接提示"
+            onClick={() => setNotice("")}
+          >
+            <X aria-hidden="true" />
+          </button>
         </div>
       )}
       {waiting ? (
@@ -476,7 +504,10 @@ export default function Connection({
         </form>
       ) : (
         <button
-          className="green connect-new"
+          className={
+            "connect-new " +
+            (visibleGrants.length ? "connect-add-another" : "green")
+          }
           disabled={busy}
           type="button"
           onClick={() => {
@@ -488,7 +519,6 @@ export default function Connection({
           <Plus aria-hidden="true" /> 连接新助手
         </button>
       )}
-      {notice && !justRevoked && <small aria-live="polite">{notice}</small>}
       <details className="connection-advanced">
         <summary>连接遇到问题？</summary>
         <div className="connection-advanced-body">
