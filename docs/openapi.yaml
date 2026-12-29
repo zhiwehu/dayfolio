@@ -14,7 +14,7 @@ paths:
       operationId: health
       security: []
       responses:
-        '200': {description: status and api_version}
+        '200': {description: "status, api_version and same-origin skill and openapi paths for agent setup"}
   /connection:
     get:
       operationId: checkConnection

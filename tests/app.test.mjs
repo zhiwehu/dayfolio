@@ -42,6 +42,26 @@ test("isolated local production server", async (t) => {
       break;
     await wait(150);
   }
+  const skill = await readFile("skills/dayfolio/SKILL.md", "utf8");
+  await t.test(
+    "public setup resources match the packaged skill and API contract",
+    async () => {
+      const discovery = await (await fetch(base + "health")).json();
+      for (const [url, content, type] of [
+        [discovery.skill, skill, "text/markdown"],
+        [
+          discovery.openapi,
+          await readFile("docs/openapi.yaml", "utf8"),
+          "application/yaml",
+        ],
+      ]) {
+        const response = await fetch(origin + url);
+        assert.equal(response.status, 200);
+        assert.equal(response.headers.get("content-type").split(";")[0], type);
+        assert.equal(await response.text(), content);
+      }
+    },
+  );
   const password = (await readFile(join(dir, "password.txt"), "utf8")).trim();
   let owner = {},
     agent = {},
@@ -442,6 +462,7 @@ test("isolated local production server", async (t) => {
             assert(!res.isError, res.content[0].text);
             return JSON.parse(res.content[0].text);
           };
+          assert.equal(client.getInstructions(), skill);
           const probe = await invoke("check_connection", {});
           assert.equal(probe.grant_id, auth.id);
           assert.ok(probe.scopes.includes("journal:write"));
@@ -599,6 +620,11 @@ test("isolated local production server", async (t) => {
         assert.equal(settings.goals.at(-1).date, day);
         await page.getByText("自动记录与目标对照", { exact: true }).click();
         await page.getByText("复制自动记录指令").waitFor();
+        assert.ok(
+          (await page.locator(".routine .guide p").innerText()).includes(
+            origin + "/skill.md",
+          ),
+        );
         // Download a real browser-generated backup archive and verify every file.
         const backup = page.locator(".full-backup");
         await backup.getByLabel("备份密码").fill(password);

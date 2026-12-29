@@ -1,90 +1,76 @@
+<img src="public/seaside.webp" width="32%" align="right" alt="小猫坐在海边，望着远山和驶过的列车">
+
 # Dayfolio · 人生手账
 
-个人单用户 PWA。按天浏览生活漫画、照片、事件、健康快照和复盘，独立查看跨日趋势。通过已授权的对话智能体记录。日记页只负责阅读，收到新事件后自动刷新。源码没有日记、测试库、人物照片或默认密码。
+**和你常用的智能体聊聊今天，留下一页可以翻看的日记。**
 
-## 当前运行架构
+Dayfolio 是可自托管的单人手账。你在对话里讲述生活，授权的助手负责记录。打开手账，就能按天翻看时间线、照片、漫画和晚间回顾。
 
-- **生产环境**：Vercel 运行 Next.js；Supabase Auth 负责所有者登录，受限 PostgreSQL 角色保存手账元数据；Cloudflare R2 私有桶保存原图和缩略图。生产域名以部署配置的 `APP_ORIGIN` 为准。未授权请求无法访问日记或媒体。
-- **本地环境**：Mac 回环服务使用独立 `~/.dayfolio` 私人目录。历史数据已通过一次性私密迁移导入生产；事件及媒体 ID 保留，原图与缩略图在服务端逐字节校验，本地副本完整保留。生产与本机是两个独立存储，不自动双向同步。
-- **智能体接入**：Dot 已通过专属授权验证远程 HTTPS `/api/v1/connection`，不依赖 Mac 在线。客户端可选 HTTP 或本机运行的 stdio MCP 桥接。每个客户端单独授权，不与本地 token 混用。
-- **备份状态**：保留迁移前本机完整副本及经校验的无授权密钥本地快照。长期自动备份接口尚未启用；生产数据不会自动回到 Mac。本 README 说明现有手动导出和本地恢复能力，不把未来方案当作已实现。
+[本地启动](#本地启动) · [连接智能体](#连接智能体) · [部署与备份](docs/self-hosting.md) · [API](docs/openapi.yaml)
 
+<br clear="right">
 
-## 本机启动
+## 从一句话开始
 
-Node.js 22.22 或兼容版本，npm。无需云账号、模型、云数据库或容器。
+> **你**　下班后沿河跑了 25 分钟，回来冥想了 10 分钟。明天想试试游泳。
+>
+> **助手**　记好了。今天的有氧目标还差 5 分钟，冥想刚好完成。游泳留在明天的计划里。
+
+这个例子假设你已开启自动记录，今天的目标是有氧 30 分钟、冥想 10 分钟。助手写入两条记录，Dayfolio 返回当天进度。明天的计划不会计入今天的运动。
+
+- **翻看一天**　照片和截图跟着事件走。助手可以把当天的片段整理成回顾，有绘图能力的助手还可以提交四格漫画。
+- **看见变化**　设置睡眠、饮水、体重、有氧、力量和冥想目标。按周、月或自选区间查看趋势，缺少记录的日子保留空白。
+- **带走数据**　下载包含日记、修订历史、原图和缩略图的完整备份，或导出便于阅读的 Markdown。
+
+## 本地启动
+
+准备 Node.js 22.22 和 npm。本地运行无需云账号或模型密钥。
 
 ```sh
+git clone https://github.com/zhiwehu/dayfolio.git
+cd dayfolio
 npm ci
 npm run build
 npm run local
 ```
 
-打开 [本机手账](http://127.0.0.1:3000)。首次自动建立 ~/.dayfolio，密码在该目录 password.txt。目录权限 700，文件 600。可停止服务后换成自己保存的 12 位以上密码。已有会话最长 24 小时，换密码前先退出。不要将目录同步到公共云盘。开发热更新可用 npm run dev。改变端口或存储目录时用 PORT 和 DAYFOLIO_HOME。仅限回环地址。每个目录同时运行一个进程。Mac 休眠期间无法收取外部请求。
+打开 [127.0.0.1:3000](http://127.0.0.1:3000)，首次登录密码在 `~/.dayfolio/password.txt`。新手账为空。进入右上角的「个人设置」，填好目标，再连接你常用的助手。
 
-本地 book.json 和媒体文件独立于仓库，使用进程内串行写与临时文件原子替换。只在操作系统账户内隔离，未端到端加密。建议启用系统磁盘加密。不要把密码、日记或原图提交到 Git。演示目录和私人目录必须分离。DAYFOLIO_DEMO=1 仅显示演示标识，不造数据。
+## 连接智能体
 
-如已有演示库，运行 npm run demo 可在 [演示入口](http://127.0.0.1:3430) 打开独立的 ~/.dayfolio-demo。全新安装的演示库同样为空。密码在各自目录的 password.txt 中。任何登录和测试都不要复用个人常用密码。
+Dayfolio 把记录规则放在 [SKILL.md](skills/dayfolio/SKILL.md) 里。助手可以从中了解怎样区分计划和事实、避免重复记录、对照目标和生成复盘。换助手时可以沿用同一份规则。
 
-## 记录与连接
+| 你的助手能做什么 | 接入方式 |
+| --- | --- |
+| 启动本地 MCP stdio 工具 | 用 Node.js 启动 [MCP 服务](scripts/agent.mjs)。连接时服务会下发记录规则。 |
+| 通过后端安全调用 HTTP API | 让 Bot 读取本站的 `/skill.md` 和 `/openapi.yaml`，用独立授权调用 API。适合远程助手和自建 Bot。 |
+| 安装 Agent Skills | 安装 [skills/dayfolio](skills/dayfolio)，再配置上面任一种写入方式。 |
+| 只能对话或浏览网页 | 可以了解规则。要实际保存日记，还需要支持工具调用的客户端或 Bot 后端。 |
 
-从右上角直接进入个人设置，可一次保存多项目标、连接智能体和管理角色授权。目标按上海时间从保存当天生效，保留此前的目标历史。支持体重、饮水、睡眠、有氧运动、力量训练、冥想。启动 MCP stdio 工具使用 node scripts/agent.mjs，由 MCP 客户端密钥管理器注入 DAYFOLIO_URL（远程 HTTPS origin 或本机回环 origin）和 DAYFOLIO_TOKEN。也可直接使用经授权的 HTTP API。切勿在聊天、URL、Git 或日志中传递令牌。详见 [智能体操作规范](docs/agent.md) 和 [OpenAPI](docs/openapi.yaml)。API 的日期基准为 Asia/Shanghai。角色授权与图片上传分别确认。HEIC 依赖部署机器的 libvips 解码能力，解码失败保留本地原件，不伪装成 JPEG。目标用于自我记录，不做临床评分。
+Dot 已验证 HTTPS 授权。MCP stdio 和 HTTP 的写入、去重及摘要流程有集成测试。**Grok Bot 等其他客户端**能否直接连接，取决于具体客户端是否支持上述工具和安全凭据配置，尚未逐一实测。
 
-## 备份及恢复（当前仅手动）
+### 第一次连接
 
-### 所有者完整备份（ZIP 或大容量命令行）
+1. 在「个人设置 → 连接智能体」复制首次接入指令。它会带上你自己部署的指南地址。远程 Bot 无法直接访问你电脑上的 `127.0.0.1`。
+2. 为每个助手单独授权，把一次性显示的令牌存入客户端密钥管理器。按[接入指南](docs/agent.md)配置工具，检查授权编号、权限和到期日。不要把令牌发进聊天。
+3. 验证通过后，在希望自动记录的对话中告诉助手你的偏好。
 
-此功能已在隔离生产构建及恢复库中通过测试；正式环境要部署包含此功能的版本才可使用。
+> 请按 Dayfolio 规则自动记录我在这里说过的、已经发生的事，对照目标，收尾时写一段复盘。
 
-设置 → 连接与存储 → 完整备份。所有者已登录后还需要再次确认其密码；远程环境同时填写登录邮箱。备份在用户浏览器本地生成标准 ZIP，不经过外部生成服务，不新增长期备份 token。包含完整的当前账本、修订历史、审计、幂等回执、目标、周月记、角色设置、原图与缩略图；包含 `book.json` 和 `checksums.json`，不包含所有者登录会话、智能体令牌或临时上传凭据。尚未完成的上传不包含在已提交数据中，会报告数量；任何已关联附件下载失败、原图哈希不符或大小不符，均不生成 ZIP。
+Dayfolio 只接收助手主动提交的内容，无法自行读取聊天。跨会话记忆和定时复盘需要助手端支持。你可以在设置里随时撤销授权，已有日记会保留。
 
-浏览器 ZIP 限制为 128 MiB，以避免占用大量内存。较大的手账使用同样要求所有者身份验证的命令行版本，逐件下载至版本化私密快照目录；通过受信任的密钥管理器临时注入 `DAYFOLIO_URL`（仅站点 origin）、`DAYFOLIO_EMAIL`（远程登录邮箱）及 `DAYFOLIO_PASSWORD`，不要在命令行、日志或 Git 中填写明文密钥。本机默认服务可读取其独立密码文件。
+## 数据存在哪里？
 
-```sh
-node scripts/full-backup.mjs "$BACKUP_ROOT" --confirm
-node scripts/snapshot.mjs verify "$SNAPSHOT_DIR"
-node scripts/snapshot.mjs restore "$SNAPSHOT_DIR" "$NEW_HOME"
-```
+| 运行方式 | 手账与照片 | 适用场景 |
+| --- | --- | --- |
+| 本机 | `~/.dayfolio` 下的 JSON 和媒体文件 | 在同一台电脑上使用手账和助手 |
+| 自托管 HTTPS | Vercel 运行 Next.js，Supabase 管理登录和 PostgreSQL，私有 Cloudflare R2 保存图片 | 手机访问、远程 Bot、电脑休眠时接收记录 |
 
-浏览器 ZIP 解压至一个新私密目录后，该目录也可直接作为 SNAPSHOT_DIR 校验及恢复。恢复只写入不存在的新本机目录，重新生成登录密码并独立授权智能体。ZIP 和快照本身含敏感健康资料，请保存在加密磁盘；不支持自动轮转密钥或自动上传备份。备份以清单生成时点为准；此后新记录属于下一份快照。
+两套存储独立，备份需手动执行。本地文件和导出的 ZIP 含私人信息，请保存在加密磁盘上。详见[部署、备份与恢复](docs/self-hosting.md)和[环境变量示例](.env.example)。
 
-### 所有者逻辑导出（本地或生产）
+## 参与开发
 
-备份命令默认连接本机 3000 端口并从默认目录读取密码。其他地址由受信任的进程注入 DAYFOLIO_URL、DAYFOLIO_PASSWORD，云端另需 DAYFOLIO_EMAIL。不要把值直接写在命令行。可选 FROM、TO 日期，单日两者相同。保存到新的私密或加密目录。明文导出包含健康资料和角色资料。
-
-```sh
-node scripts/backup.mjs export "$BACKUP_DIR" --confirm
-node scripts/backup.mjs restore "$BACKUP_DIR"
-node scripts/backup.mjs restore "$BACKUP_DIR" "$NEW_HOME" --confirm
-DAYFOLIO_HOME="$NEW_HOME" PORT=3100 npm run local
-```
-
-导出包含 journal.json、按日期及区间的 Markdown、清单和按 UUID 命名的原始字节。重跑会核验并跳过已下载文件，内容冲突中止，续传粒度为单文件。恢复只接受本工具生成的可信备份，先检查日期、事件、重复、缺失和哈希，再写入不存在的新目录，重建缩略图。仅恢复当前内容，不带旧令牌、会话、审计或修订历史。删除线上数据不会自动删除备份。任意旧格式先在仓库外转换成协议，逐日核对来源，用脚本预检后发送。没有自动抓取个人聊天的功能。逻辑导出不是包含全部修订历史的物理快照。
-
-### 本地完整快照和恢复（原图及缩略图）
-
-先停止本机写入（确保快照期间不会修改账本或媒体），快照目录必须在仓库之外。此模式保留当前账本、修订历史、审计、幂等回执、目标、复盘、漫画、原图和缩略图，排除登录会话与智能体授权令牌。它不连接生产服务器。
-
-```sh
-node scripts/snapshot.mjs local "$DAYFOLIO_HOME" "$BACKUP_ROOT"
-node scripts/snapshot.mjs verify "$SNAPSHOT_DIR"
-node scripts/snapshot.mjs restore "$SNAPSHOT_DIR" "$NEW_HOME"
-DAYFOLIO_HOME="$NEW_HOME" PORT=3100 npm run local
-```
-
-恢复至全新目录后重新生成本地登录密码、重新授权智能体。生产完整定期快照与灾难恢复流程仍需独立设计和确认。勿将备份、原图、密钥或真实日志写入代码仓库。
-
-## 生产部署与重新部署
-
-连接池使用 Supabase 私有根证书时，将 [Supabase 根证书](https://supabase-downloads.s3-ap-southeast-1.amazonaws.com/prod/ssl/prod-ca-2021.crt) 的完整 PEM 文本（保留换行）填入服务端环境变量 `SUPABASE_DB_CA`。未设置时使用系统默认信任链。两种配置均校验证书及主机名。
-
-- 重新部署或搭建独立环境时，建立独立的 Supabase 项目。关闭注册，预建所有者邮箱密码账户。设置 OWNER_AUTH_USER_ID 为该账户 UUID。配置 [Supabase Auth](https://supabase.com/docs/guides/auth/server-side/creating-a-client) 对应项目 URL 和 publishable key。服务端登录后保留 HttpOnly Cookie，每次请求通过 getUser 和 UUID 校验并检查应用会话。会话过期需重登。
-- 管理员运行 [迁移](supabase/migrations/001_books.sql)，为 dayfolio_app 安全设置独立随机密码。使用参数化 SQL 向 journal.books 插入一行 owner_id，值为上述 UUID。DATABASE_URL 只使用该受限角色，使用支持证书验证的连接。单独运行 [RLS 正反测试](supabase/tests.sql)。应用每次事务设置 owner 上下文。该数据库角色只能交给可信后端，持有连接串者能自行设置上下文。不要给前端或智能体。
-- 配置 [私有 R2](https://developers.cloudflare.com/r2/api/s3/presigned-urls/)，禁止公开域名，精确来源 CORS 允许 PUT、GET、Content-Type。仅后端配置限定桶的读写密钥。临时对象前缀为所有者 UUID 加 /staging-，可配置仅该前缀一天过期。已签发的 GET 在 60 秒内仍可能有效。服务端图片处理需足够内存。达到 8 GB 时设置页面提醒。
-- Vercel 选用 Next.js，设置 .env.example 中的云端项和 APP_ORIGIN（含 https，无尾斜杠）。不得设置 DAYFOLIO_LOCAL、DAYFOLIO_HOME 或 DAYFOLIO_PASSWORD。预览、生产使用独立库和桶。无数据库配置的生产实例拒绝写入。仅缓存通用图标。先测试未经授权访问、重放、撤销、上传和私桶，验证恢复后再迁移。回滚先停写、保全数据库和原图，再恢复兼容构建。不要将公开仓库接入含生产密钥的未受信任 PR。
-- 当前单用户结构使用按所有者隔离的 JSONB，读写整册并加行锁。限流在进程内，公网上线前需补充边缘限流、日志脱敏和容量监控。数据库与对象存储没有跨服务原子事务，失败时需核查孤立对象。新环境未经验证前不要导入真实资料。
-
-## 验证
+`npm run dev` 启动热更新。开发时将 `DAYFOLIO_HOME` 指向仓库外的空目录，避免使用私人手账。提交前运行以下检查。
 
 ```sh
 npm run check
@@ -94,4 +80,4 @@ npx playwright install chromium
 npm test
 ```
 
-集成测试启动独立生产构建，在临时目录中按需生成随机消息和最小图片，结束后清理。测试不连接实际云端。参考 [需求评审](docs/01-review.md)、[界面设计](docs/02-design.md)、[技术规划](docs/03-plan.md)。
+集成测试使用合成数据和临时目录。欢迎提交客户端接入示例、问题报告和改进建议。请注明客户端版本、连接方式和复现步骤，移除密钥、私人日记、照片和临时下载链接。

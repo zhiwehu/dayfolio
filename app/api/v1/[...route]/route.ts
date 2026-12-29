@@ -54,7 +54,12 @@ async function handle(r: NextRequest) {
       q = r.nextUrl.searchParams;
     if (extra !== undefined) fail(404, "route");
     if (get && path === "health")
-      return json({ status: "ok", api_version: "1.0" });
+      return json({
+        status: "ok",
+        api_version: "1.0",
+        skill: "/skill.md",
+        openapi: "/openapi.yaml",
+      });
     const bearer = r.headers.get("authorization"),
       cookie = r.cookies.get(cookieName)?.value || "";
     if (local && r.headers.get("host") !== new URL(origin).host)

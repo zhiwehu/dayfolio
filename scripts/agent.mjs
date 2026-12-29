@@ -15,8 +15,10 @@ if (
 const server = new McpServer(
   { name: "dayfolio", version: "1.0.0" },
   {
-    instructions:
-      "在用户已授权自动记录时，用户报告已发生的事实请立即调用 record_message，计划和重复回顾不记录。成功回执中的 goal_progress 是按上海日期汇总的目标对比。difference 是实际减目标，s 为秒。未记录不计零，体重不评判达标。复盘前调用 check_day 核对版本、目标和已有记录，再用 write_review 写入基于事实的回顾及建议，不虚构。",
+    instructions: await readFile(
+      new URL("../skills/dayfolio/SKILL.md", import.meta.url),
+      "utf8",
+    ),
   },
 );
 const id = z.uuid(),

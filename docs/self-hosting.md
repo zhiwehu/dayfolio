@@ -1,0 +1,71 @@
+# Dayfolio 自托管指南
+
+[返回首页](../README.md) · [连接智能体](agent.md)
+
+## 本机启动
+
+Node.js 22.22 或兼容版本，npm。无需云账号、模型、云数据库或容器。
+
+```sh
+npm ci
+npm run build
+npm run local
+```
+
+打开 [本机手账](http://127.0.0.1:3000)。首次自动建立 ~/.dayfolio，密码在该目录 password.txt。目录权限 700，文件 600。可停止服务后换成自己保存的 12 位以上密码。已有会话最长 24 小时，换密码前先退出。不要将目录同步到公共云盘。开发热更新可用 npm run dev。改变端口或存储目录时用 PORT 和 DAYFOLIO_HOME。仅限回环地址。每个目录同时运行一个进程。主机休眠期间无法收取外部请求。
+
+本地 book.json 和媒体文件独立于仓库，使用进程内串行写与临时文件原子替换。只在操作系统账户内隔离，未端到端加密。建议启用系统磁盘加密。不要把密码、日记或原图提交到 Git。演示目录和私人目录必须分离。DAYFOLIO_DEMO=1 仅显示演示标识，不造数据。
+
+如已有演示库，运行 npm run demo 可在 [演示入口](http://127.0.0.1:3430) 打开独立的 ~/.dayfolio-demo。全新安装的演示库同样为空。密码在各自目录的 password.txt 中。任何登录和测试都不要复用个人常用密码。
+
+## 备份及恢复（当前仅手动）
+
+### 所有者完整备份（ZIP 或大容量命令行）
+
+设置 → 连接与存储 → 完整备份。所有者已登录后还需要再次确认其密码。远程环境同时填写登录邮箱。备份在用户浏览器本地生成标准 ZIP，不经过外部生成服务，不新增长期备份 token。包含完整的当前账本、修订历史、审计、幂等回执、目标、周月记、角色设置、原图与缩略图。包含 `book.json` 和 `checksums.json`，不包含所有者登录会话、智能体令牌或临时上传凭据。尚未完成的上传不包含在已提交数据中，会报告数量。任何已关联附件下载失败、原图哈希不符或大小不符，均不生成 ZIP。
+
+浏览器 ZIP 限制为 128 MiB，以避免占用大量内存。较大的手账使用同样要求所有者身份验证的命令行版本，逐件下载至版本化私密快照目录。通过受信任的密钥管理器临时注入 `DAYFOLIO_URL`（仅站点 origin）、`DAYFOLIO_EMAIL`（远程登录邮箱）及 `DAYFOLIO_PASSWORD`，不要在命令行、日志或 Git 中填写明文密钥。本机默认服务可读取其独立密码文件。
+
+```sh
+node scripts/full-backup.mjs "$BACKUP_ROOT" --confirm
+node scripts/snapshot.mjs verify "$SNAPSHOT_DIR"
+node scripts/snapshot.mjs restore "$SNAPSHOT_DIR" "$NEW_HOME"
+```
+
+浏览器 ZIP 解压至一个新私密目录后，该目录也可直接作为 SNAPSHOT_DIR 校验及恢复。恢复只写入不存在的新本机目录，重新生成登录密码并独立授权智能体。ZIP 和快照本身含敏感健康资料，请保存在加密磁盘。不支持自动轮转密钥或自动上传备份。备份以清单生成时点为准。此后新记录属于下一份快照。
+
+### 所有者逻辑导出（本地或生产）
+
+备份命令默认连接本机 3000 端口并从默认目录读取密码。其他地址由受信任的进程注入 DAYFOLIO_URL、DAYFOLIO_PASSWORD，云端另需 DAYFOLIO_EMAIL。不要把值直接写在命令行。可选 FROM、TO 日期，单日两者相同。保存到新的私密或加密目录。明文导出包含健康资料和角色资料。
+
+```sh
+node scripts/backup.mjs export "$BACKUP_DIR" --confirm
+node scripts/backup.mjs restore "$BACKUP_DIR"
+node scripts/backup.mjs restore "$BACKUP_DIR" "$NEW_HOME" --confirm
+DAYFOLIO_HOME="$NEW_HOME" PORT=3100 npm run local
+```
+
+导出包含 journal.json、按日期及区间的 Markdown、清单和按 UUID 命名的原始字节。重跑会核验并跳过已下载文件，内容冲突中止，续传粒度为单文件。恢复只接受本工具生成的可信备份，先检查日期、事件、重复、缺失和哈希，再写入不存在的新目录，重建缩略图。仅恢复当前内容，不带旧令牌、会话、审计或修订历史。删除线上数据不会自动删除备份。任意旧格式先在仓库外转换成协议，逐日核对来源，用脚本预检后发送。没有自动抓取个人聊天的功能。逻辑导出不是包含全部修订历史的物理快照。
+
+### 本地完整快照和恢复（原图及缩略图）
+
+先停止本机写入（确保快照期间不会修改账本或媒体），快照目录必须在仓库之外。此模式保留当前账本、修订历史、审计、幂等回执、目标、复盘、漫画、原图和缩略图，排除登录会话与智能体授权令牌。它不连接生产服务器。
+
+```sh
+node scripts/snapshot.mjs local "$DAYFOLIO_HOME" "$BACKUP_ROOT"
+node scripts/snapshot.mjs verify "$SNAPSHOT_DIR"
+node scripts/snapshot.mjs restore "$SNAPSHOT_DIR" "$NEW_HOME"
+DAYFOLIO_HOME="$NEW_HOME" PORT=3100 npm run local
+```
+
+恢复至全新目录后重新生成本地登录密码、重新授权智能体。生产完整定期快照与灾难恢复流程仍需独立设计和确认。勿将备份、原图、密钥或真实日志写入代码仓库。
+
+## 生产部署与重新部署
+
+连接池使用 Supabase 私有根证书时，将 [Supabase 根证书](https://supabase-downloads.s3-ap-southeast-1.amazonaws.com/prod/ssl/prod-ca-2021.crt) 的完整 PEM 文本（保留换行）填入服务端环境变量 `SUPABASE_DB_CA`。未设置时使用系统默认信任链。两种配置均校验证书及主机名。
+
+- 重新部署或搭建独立环境时，建立独立的 Supabase 项目。关闭注册，预建所有者邮箱密码账户。设置 OWNER_AUTH_USER_ID 为该账户 UUID。配置 [Supabase Auth](https://supabase.com/docs/guides/auth/server-side/creating-a-client) 对应项目 URL 和 publishable key。服务端登录后保留 HttpOnly Cookie，每次请求通过 getUser 和 UUID 校验并检查应用会话。会话过期需重登。
+- 管理员运行 [迁移](../supabase/migrations/001_books.sql)，为 dayfolio_app 安全设置独立随机密码。使用参数化 SQL 向 journal.books 插入一行 owner_id，值为上述 UUID。DATABASE_URL 只使用该受限角色，使用支持证书验证的连接。单独运行 [RLS 正反测试](../supabase/tests.sql)。应用每次事务设置 owner 上下文。该数据库角色只能交给可信后端，持有连接串者能自行设置上下文。不要给前端或智能体。
+- 配置 [私有 R2](https://developers.cloudflare.com/r2/api/s3/presigned-urls/)，禁止公开域名，精确来源 CORS 允许 PUT、GET、Content-Type。仅后端配置限定桶的读写密钥。临时对象前缀为所有者 UUID 加 /staging-，可配置仅该前缀一天过期。已签发的 GET 在 60 秒内仍可能有效。服务端图片处理需足够内存。达到 8 GB 时设置页面提醒。
+- Vercel 选用 Next.js，设置 .env.example 中的云端项和 APP_ORIGIN（含 https，无尾斜杠）。不得设置 DAYFOLIO_LOCAL、DAYFOLIO_HOME 或 DAYFOLIO_PASSWORD。预览、生产使用独立库和桶。无数据库配置的生产实例拒绝写入。仅缓存通用图标。先测试未经授权访问、重放、撤销、上传和私桶，验证恢复后再迁移。回滚先停写、保全数据库和原图，再恢复兼容构建。不要将公开仓库接入含生产密钥的未受信任 PR。
+- 当前单用户结构使用按所有者隔离的 JSONB，读取整册，写入时加行锁。限流在进程内，公网上线前需补充边缘限流、日志脱敏和容量监控。数据库与对象存储没有跨服务原子事务，失败时需核查孤立对象。新环境未经验证前不要导入真实资料。

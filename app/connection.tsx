@@ -10,12 +10,8 @@ type Grant = {
   scopes: string[];
   last_used_at?: number;
 };
-const routine =
-  "请把以下规则保存为 Dayfolio 的长期指令。收到我明确说已发生的生活、运动、饮食或感受时，按上海日期自动记录，用稳定消息 ID 去重，计划、假设和重复回顾不写入。通过 record_message 或 POST /api/v1/events 保存，核对成功回执再说已记。结合 goal_progress 简短反馈与本次相关的实际值和目标，未记录不算零，体重仅作参考。当天收尾或我要求复盘时，调用 check_day 或 GET /api/v1/days/{日期}/summary 读取最新版本和目标，结合已知事实，用 write_review 或 POST /api/v1/days/{日期}/review 写一段回顾和一个可行建议。没有摘要权限时说明限制，不猜测。无法保存长期指令或定时执行时请直接告诉我。";
 const checkPrompt =
   "请用已配置的 Dayfolio 连接调用 check_connection，或用现有凭据请求 GET /api/v1/connection。只告诉我授权编号前 8 位、是否有日记写入权限和到期日。不要发送密钥，不要读写日记。如果没配置，请告诉我缺哪一步。";
-const setupPrompt =
-  "我想让你连接 Dayfolio 私人手账。请先确认你能否在我的 Mac 上运行本地 MCP 服务，或通过已授权的私有连接访问 HTTP API。告诉我应该在哪里安全配置地址和专属密钥，不要让我把密钥发到聊天里。配置后只检查连接，不要读写日记。";
 function Prompt({ text, label }: { text: string; label: string }) {
   const [feedback, setFeedback] = useState("");
   return (
@@ -47,6 +43,9 @@ export default function Connection({
   agentScript?: string;
   refresh: () => Promise<void>;
 }) {
+  const skill = location.origin + "/skill.md";
+  const setupPrompt = `请按 Dayfolio 接入指南 ${skill} 帮我配置连接。只检查授权，不写日记，不在聊天中索取密钥。`;
+  const routine = `请按 Dayfolio 规则（MCP 自带，HTTP 见 ${skill}）自动记录本对话中我已做的事，对照目标，收尾时写复盘。`;
   const [issued, setIssued] = useState<{ id: string; token: string }>(),
     [busy, setBusy] = useState(false),
     [name, setName] = useState(""),
@@ -206,12 +205,15 @@ export default function Connection({
         <summary>首次连接怎么配置？</summary>
         <Prompt text={setupPrompt} label="复制首次接入指令" />
         <p>
-          每位助手使用独立授权。先确认它支持哪种连接方式，再把密钥存入对应客户端。发消息本身不会完成授权。
+          每位助手单独授权。支持本地 MCP 的助手会收到记录规则。HTTP 助手可读取{" "}
+          <a href="/skill.md">接入指南</a> 和{" "}
+          <a href="/openapi.yaml">OpenAPI</a>
+          。仅能聊天的助手需要额外的连接工具。
         </p>
         {agentScript && (
           <p>
-            本机地址仅限同一台 Mac 使用。远程助手需要已授权的本机桥接或私有
-            HTTPS 服务。
+            本机地址仅限同一台电脑使用。远程助手需要已授权的本机桥接或私有 HTTPS
+            服务。
           </p>
         )}
         <p>
