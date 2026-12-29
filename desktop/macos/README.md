@@ -1,4 +1,4 @@
-# macOS 桌面安装包原型（未正式发布）
+# macOS 桌面安装包 1.0.0 预览版（未正式发行）
 
 目标：不需要用户事先安装 Node、Git、Docker 或配置端口。使用原生菜单栏程序启动随包附带的本地 Dayfolio，自动打开浏览器。现有本地、Docker 和生产部署保持原样。
 
@@ -15,3 +15,5 @@ bash desktop/macos/build.sh /tmp/dayfolio-macos-build
 ```
 
 包内严格仅复制源码必需运行资源和依赖，不复制 .env、实际手账、照片、健康记录或授权凭据。自动更新暂未开启；签名发布后另行实现升级核验。
+
+预览版使用 GitHub Releases 的 `v1.0.0`，仅在 CI 打包和隔离数据 smoke 全部通过后发布，附 SHA-256 校验。正式版仍需要 Developer ID 签名、公证和真机安装升级验收。

@@ -22,3 +22,30 @@ jobs:
           name: Dayfolio-macos-arm64-PROTOTYPE
           path: ${{ runner.temp }}/Dayfolio-macos-arm64-PROTOTYPE.zip
           retention-days: 7
+
+  # Only a deliberate versioned release commit may publish a prerelease.
+  release-1-0-0:
+    if: github.event_name == 'push' && github.event.head_commit.message == 'Build Dayfolio 1.0.0 Mac prerelease'
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Dayfolio-macos-arm64-PROTOTYPE
+          path: release
+      - name: Publish tested macOS prerelease and checksum
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          cd release
+          mv Dayfolio-macos-arm64-PROTOTYPE.zip Dayfolio-1.0.0-macos-arm64-preview.zip
+          sha256sum Dayfolio-1.0.0-macos-arm64-preview.zip > Dayfolio-1.0.0-macos-arm64-preview.zip.sha256
+          if gh release view v1.0.0 >/dev/null 2>&1; then
+            echo "v1.0.0 already exists; refusing to overwrite"
+            exit 1
+          fi
+          gh release create v1.0.0 Dayfolio-1.0.0-macos-arm64-preview.zip Dayfolio-1.0.0-macos-arm64-preview.zip.sha256 --target "$GITHUB_SHA" --prerelease --title "Dayfolio 1.0.0 (macOS preview)" --notes "Apple Silicon macOS 13+ test build. Includes the updated assistant connection guide and full ZIP restore to a fresh local journal. The packaged runtime is tested by CI. Ad-hoc signed only; no Apple Developer ID signature or notarization. This is not a general-user production release. Do not bypass macOS security warnings. Existing personal data is not bundled. Docker and hosted web use main."
