@@ -1,6 +1,6 @@
 # Dayfolio 自托管指南
 
-[返回首页](../README.md) · [连接智能体](agent.md)
+[中文首页](../README.zh-CN.md) · [English README](../README.md) · [连接智能体](agent.md)
 
 ## Docker 本地快速部署（推荐）
 
