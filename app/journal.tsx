@@ -13,7 +13,8 @@ import {
   ChevronLeft,
   ChevronRight,
   CalendarDays,
-  Link2,
+  FileDown,
+  LoaderCircle,
   Expand,
   Clock3,
   Feather,
@@ -402,6 +403,10 @@ export function Modal({
 }
 function Login({ local }: { local: boolean }) {
   const [busy, setBusy] = state(false);
+  const [changed, notify] = state(false);
+  effect(() => {
+    if (new URLSearchParams(location.search).has("changed")) notify(true);
+  }, []);
   return (
     <div className="login">
       <form
@@ -430,6 +435,7 @@ function Login({ local }: { local: boolean }) {
         <Brand />
         <div className="frontispiece" aria-hidden="true" />
         <h2>打开我的手账</h2>
+        {changed && <small role="status">登录信息已更新，请重新登录。</small>}
         {!local && (
           <input
             type="email"
@@ -495,6 +501,7 @@ export default function Journal({
     [panel, choose] = state(-1),
     [picked, pick] = state<string>(),
     [version, setVersion] = state(0);
+  const [printing, setPrinting] = state(false);
   const [ink, setInk] = state<Ink>("ocean");
   effect(() => {
     try {
@@ -744,6 +751,70 @@ export default function Journal({
             .map((e) => e.id),
         }
       : chapters[panel];
+  async function exportDay() {
+    if (printing) return;
+    setPrinting(true);
+    say("正在排版 " + d + " 的手账…");
+    try {
+      const { downloadDay } = await import("./day-pdf");
+      const namesByKey = {
+        sleep: "睡眠",
+        water: "饮水",
+        weight: "体重",
+        aerobic: "有氧运动",
+        strength: "力量训练",
+        meditation: "冥想",
+      };
+      const stats = (
+        Object.keys(namesByKey) as (keyof typeof namesByKey)[]
+      ).flatMap((k) => {
+        const value = metrics[k],
+          goal = a.goals[k];
+        if (value == null && !goal) return [];
+        const format = (n: number) =>
+          k === "water"
+            ? n + " mL"
+            : k === "weight"
+              ? n + " kg"
+              : k === "strength"
+                ? n + " 次"
+                : time(n);
+        return [
+          {
+            name: namesByKey[k],
+            value: value == null ? "未记录" : format(value),
+            goal: goal ? format(goal) : undefined,
+          },
+        ];
+      });
+      const url = (id: string) => src(id) + "?pdf";
+      await downloadDay({
+        date: d,
+        weekday: names[weekday],
+        title: review?.title || d.slice(5).replace("-", " 月 ") + " 日的片段",
+        summary: review?.daily_summary,
+        comic: comic ? url(comic.media_id) : undefined,
+        stats,
+        rows: rows.map(({ items, images, occurred_at: t }) => ({
+          time: t ? clock(t) : "—",
+          recorded: !!items[0]?.received_at && !items[0]?.occurred_at,
+          text:
+            [...new Set(items.map((e) => e.raw_text))].join(" · ") ||
+            (images[0]?.kind === "photo" ? "生活照片" : "原始截图"),
+          detail: items.map(desc).filter(Boolean).join("　"),
+          images: images.map((m) => url(m.id)),
+        })),
+        reflection: review?.reflection,
+        next: review?.next_steps,
+        stale: review?.source_revision !== a.revision,
+      });
+      say("已生成 " + d + " 的 PDF");
+    } catch {
+      say("未能生成完整 PDF，请检查网络和图片后重试。");
+    } finally {
+      setPrinting(false);
+    }
+  }
   return (
     <>
       <a className="skip" href="#content">
@@ -833,15 +904,21 @@ export default function Journal({
                   今天
                 </button>
                 <button
-                  aria-label="复制私密链接"
-                  onClick={async () => {
-                    await navigator.clipboard.writeText(
-                      location.origin + "/journal/" + d,
-                    );
-                    say("已复制链接，仅登录后可见");
-                  }}
+                  aria-label="导出当天 PDF"
+                  title="导出当天 PDF"
+                  aria-busy={printing}
+                  disabled={
+                    printing ||
+                    a.journal_date !== d ||
+                    !(rows.length || review || comic)
+                  }
+                  onClick={exportDay}
                 >
-                  <Link2 />
+                  {printing ? (
+                    <LoaderCircle className="pdf-spin" />
+                  ) : (
+                    <FileDown />
+                  )}
                 </button>
               </div>
 

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { createHash, randomUUID } from "node:crypto";
+import { PDFDocument } from "pdf-lib";
 import sharp from "sharp";
 import { chromium } from "playwright";
 
@@ -261,6 +262,19 @@ export async function autumn({ req, get, origin, password }) {
     await page.locator(".folio").waitFor();
     await page.goto(origin + "/journal/" + day);
     await page.locator(".health").waitFor();
+    const exportButton = page.getByLabel("导出当天 PDF");
+    const downloading = page.waitForEvent("download", { timeout: 20000 });
+    await exportButton.click();
+    const file = await downloading;
+    assert.equal(file.suggestedFilename(), "Dayfolio-" + day + ".pdf");
+    const pdf = await PDFDocument.load(await readFile(await file.path()));
+    assert(pdf.getPageCount() >= 2);
+    assert(pdf.getTitle().startsWith(day));
+    if (process.env.DAYFOLIO_PREVIEWS) await file.saveAs("previews/day.pdf");
+    await page.route("**/access?pdf", (r) => r.fulfill({ status: 503 }));
+    await exportButton.click();
+    await page.getByText(/未能生成完整 PDF/).waitFor();
+    await page.unroute("**/access?pdf");
     assert.deepEqual(
       await page
         .locator(".moment time")

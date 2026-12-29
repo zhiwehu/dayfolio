@@ -1268,3 +1268,49 @@ dialog {
     font-size: 14px;
   }
 }
+.account {
+  margin: 22px 0;
+  overflow-wrap: anywhere;
+}
+.account .between,
+.account .row {
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.account h2 {
+  margin: 0 0 6px;
+}
+.account .row button {
+  border: 1px solid #71857555;
+  border-radius: 24px;
+  padding: 8px 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.account .row button[aria-expanded="true"] {
+  background: #e3f1df;
+}
+.account svg {
+  width: 17px;
+}
+.account-fields {
+  display: grid;
+  gap: 14px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+  margin-bottom: 14px;
+}
+.account input {
+  width: 100%;
+  min-width: 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .pdf-spin {
+    animation: pdf-turn 1s linear infinite;
+  }
+  @keyframes pdf-turn {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+}

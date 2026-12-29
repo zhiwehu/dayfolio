@@ -26,7 +26,13 @@ const password = readFileSync(file, "utf8").trim();
 if (password.length < 12) throw Error("本地密码至少 12 位");
 const port = process.env.PORT || "3000",
   origin = "http://127.0.0.1:" + port;
-console.log("本机访问", origin, "\n登录密码文件", file);
+console.log(
+  "本机访问",
+  origin,
+  password.startsWith("scrypt-v1$")
+    ? "请使用自设密码登录"
+    : "\n登录密码文件 " + file,
+);
 const child = spawn(
   process.execPath,
   [
@@ -45,7 +51,7 @@ const child = spawn(
       DAYFOLIO_HOME: root,
       APP_ORIGIN: origin,
       DATABASE_URL: "",
-      DAYFOLIO_PASSWORD: password,
+      DAYFOLIO_PASSWORD: "",
       NEXT_TELEMETRY_DISABLED: "1",
     },
     stdio: "inherit",

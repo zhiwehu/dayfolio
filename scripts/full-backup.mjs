@@ -30,7 +30,11 @@ const password =
         )
       ).trim()
     : "");
-if (!password || (!local && !email))
+if (
+  !password ||
+  (!local && !email) ||
+  (!process.env.DAYFOLIO_PASSWORD && password.startsWith("scrypt-v1$"))
+)
   throw Error("Inject owner credentials using a trusted credential manager");
 let cookie = "";
 async function req(path, opts = {}) {

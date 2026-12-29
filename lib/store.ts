@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from "node:crypto";
+import { createHash, randomUUID, scrypt, timingSafeEqual } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
@@ -107,16 +107,42 @@ function auth() {
     { auth: { persistSession: false, autoRefreshToken: false } },
   );
 }
-export async function login(email: string, password: string) {
+const passwordFile = path.join(root, "password.txt");
+// Initial installations use a generated secret. Replace it on user password change.
+const localHash = (password: string, salt: string) =>
+  new Promise<Buffer>((resolve, reject) =>
+    scrypt(
+      password,
+      salt,
+      64,
+      { N: 131072, r: 8, p: 1, maxmem: 192 * 1024 * 1024 },
+      (err, key) => (err ? reject(err) : resolve(key)),
+    ),
+  );
+async function matchesPassword(password: string) {
+  const saved = (await fs.readFile(passwordFile, "utf8")).trim();
+  if (!saved.startsWith("scrypt-v1$"))
+    return timingSafeEqual(
+      Buffer.from(hash(password)),
+      Buffer.from(hash(saved)),
+    );
+  const [, salt, digest] = saved.split("$");
+  if (!salt || !digest) return false;
+  const key = await localHash(password, salt),
+    expected = Buffer.from(digest, "base64url");
+  return expected.length === key.length && timingSafeEqual(key, expected);
+}
+export async function login(
+  email: string,
+  password: string,
+  client = local ? null : auth(),
+) {
   if (local) {
-    if (
-      !env.DAYFOLIO_PASSWORD ||
-      hash(password) !== hash(env.DAYFOLIO_PASSWORD)
-    )
+    if (!password || !(await matchesPassword(password)))
       fail(401, "login_failed");
     return randomUUID() + randomUUID();
   }
-  const { data, error } = await auth().auth.signInWithPassword({
+  const { data, error } = await client!.auth.signInWithPassword({
     email,
     password,
   });
@@ -126,12 +152,53 @@ export async function login(email: string, password: string) {
 }
 export async function session(b: Book, key: string) {
   let s = b.sessions.find((s) => s.id === hash(key) && s.until > Date.now());
-  if (!s) return false;
+  if (!s) return null;
   if (!local) {
     const { data, error } = await auth().auth.getUser(key);
-    if (error || data.user?.id !== owner) return false;
+    if (error || !data.user || data.user.id !== owner) return null;
+    return { email: data.user.email, pending: data.user.new_email };
   }
-  return true;
+  return { email: undefined, pending: undefined };
+}
+
+export async function changeAccount(
+  email: string | undefined,
+  current: string,
+  change: { password: string } | { email: string },
+) {
+  const client = local ? null : auth();
+  await login(email ?? "", current, client);
+  if ("password" in change && change.password === current)
+    fail(400, "same_password");
+  if (!client) {
+    if (!("password" in change)) return fail(400, "local_only");
+    const temp = passwordFile + "." + randomUUID();
+    const salt = randomUUID();
+    const key = await localHash(change.password, salt);
+    await fs.writeFile(
+      temp,
+      ["scrypt-v1", salt, key.toString("base64url")].join("$"),
+      { mode: 0o600, flag: "wx" },
+    );
+    try {
+      await fs.rename(temp, passwordFile);
+    } finally {
+      await fs.rm(temp, { force: true });
+    }
+    return false;
+  }
+  if ("email" in change && change.email.toLowerCase() === email?.toLowerCase())
+    fail(400, "same_email");
+  const { data, error } = await client.auth.updateUser(
+    "password" in change ? { ...change, current_password: current } : change,
+    { emailRedirectTo: origin + "/login" },
+  );
+  if (error || !data.user || data.user.id !== owner)
+    fail(error?.status === 429 ? 429 : 400, "update_failed");
+  return (
+    "email" in change &&
+    data.user?.email?.toLowerCase() !== change.email.toLowerCase()
+  );
 }
 const bucket = env.R2_BUCKET_NAME;
 function client() {

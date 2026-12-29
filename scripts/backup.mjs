@@ -74,7 +74,11 @@ async function main() {
             await readFile(join(homedir(), ".dayfolio", "password.txt"), "utf8")
           ).trim()
         : null);
-    if (!password) throw Error("需要 DAYFOLIO_PASSWORD");
+    if (
+      !password ||
+      (!env.DAYFOLIO_PASSWORD && password.startsWith("scrypt-v1$"))
+    )
+      throw Error("需要 DAYFOLIO_PASSWORD");
     const r = await request("login", {
       method: "POST",
       body: JSON.stringify({ email: env.DAYFOLIO_EMAIL, password }),

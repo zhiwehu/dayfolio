@@ -23,6 +23,7 @@ import {
   local,
   fail,
   login,
+  changeAccount,
   session,
   read,
   put,
@@ -69,17 +70,14 @@ async function handle(r: NextRequest) {
       r.headers.get("origin") !== origin
     )
       fail(403, "origin");
+    const sensitive = path === "backup/full" || path === "account";
     const k =
       Math.floor(Date.now() / 60000) +
       ":" +
-      (p === "login"
-        ? "login"
-        : path === "backup/full"
-          ? "backup-reauth"
-          : hash(bearer || cookie));
+      (p === "login" ? "login" : sensitive ? path : hash(bearer || cookie));
     if (rate.size > 2000) rate.clear();
     rate.set(k, (rate.get(k) || 0) + 1);
-    if (rate.get(k)! > (p === "login" || path === "backup/full" ? 12 : 300))
+    if (rate.get(k)! > (p === "login" || sensitive ? 12 : 300))
       fail(429, "rate");
     if (
       Number(r.headers.get("content-length")) >
@@ -150,8 +148,8 @@ async function handle(r: NextRequest) {
               bearer.startsWith("Bearer "),
           )
         : null;
-      if (bearer ? !token : !(await session(b, cookie)))
-        fail(401, "unauthorized");
+      const identity = bearer ? null : await session(b, cookie);
+      if (bearer ? !token : !identity) fail(401, "unauthorized");
       if (get && path === "connection") {
         if (!token) fail(403, "agent_only");
         return json({
@@ -186,6 +184,31 @@ async function handle(r: NextRequest) {
             "Cache-Control": "private, no-store",
           },
         });
+      }
+      if (post && path === "account") {
+        allow();
+        const { current, change } = z
+          .strictObject({
+            current: z.string().min(1),
+            change: z.union([
+              z.strictObject({ email: z.email().max(254) }),
+              z.strictObject({
+                password: z
+                  .string()
+                  .min(12)
+                  .max(128)
+                  .refine((v) => v === v.trim()),
+              }),
+            ]),
+          })
+          .parse(input);
+        const pending = await changeAccount(identity?.email, current, change);
+        const out = json({ pending });
+        if ("password" in change || !pending) {
+          b.sessions = [];
+          out.cookies.delete(cookieName);
+        }
+        return out;
       }
       if (post && path === "logout") {
         allow();
@@ -241,6 +264,8 @@ async function handle(r: NextRequest) {
         allow();
         return json({
           local,
+          email: identity?.email,
+          pendingEmail: identity?.pending,
           agentScript: local ? process.cwd() + "/scripts/agent.mjs" : undefined,
           receipts: dates
             .map((date) => ({ date, ...sync(date) }))
@@ -890,6 +915,25 @@ async function handle(r: NextRequest) {
           const thumb = q.has("thumb"),
             key = id + (thumb ? "-thumb" : ""),
             download = q.has("download");
+          if (q.has("pdf")) {
+            const preview = await sharp(await read(id))
+              .rotate()
+              .resize({
+                width: 1450,
+                height: 1450,
+                fit: "inside",
+                withoutEnlargement: true,
+              })
+              .flatten({ background: "#ffffff" })
+              .jpeg({ quality: 90 })
+              .toBuffer();
+            return new Response(new Uint8Array(preview), {
+              headers: {
+                "Content-Type": "image/jpeg",
+                "Cache-Control": "private,no-store",
+              },
+            });
+          }
           if (!local)
             return NextResponse.redirect(await accessURL(key, download), {
               headers: { "Cache-Control": "private,no-store" },

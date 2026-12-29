@@ -115,6 +115,12 @@ test("isolated local production server", async (t) => {
     });
     agent = { authorization: "Bearer " + auth.token };
     tokenId = auth.id;
+    await req(
+      "account",
+      { current: password, change: { password: randomUUID() } },
+      agent,
+      403,
+    );
     await get("connection", {}, 401);
     await get("connection", owner, 403);
     const grant = await get("connection", agent);
@@ -583,6 +589,17 @@ test("isolated local production server", async (t) => {
         await page.locator(".folio").waitFor();
         await page.goForward();
         await page.locator("#connection").waitFor();
+        await page.getByText("修改密码", { exact: true }).click();
+        await page.getByLabel("当前密码").fill(password);
+        await page.getByLabel("新密码", { exact: true }).fill(randomUUID());
+        await page.getByLabel("确认新密码").fill(randomUUID());
+        await page.getByRole("button", { name: "保存新密码" }).click();
+        await page.getByText("两次输入的新密码不一致").waitFor();
+        assert.equal(
+          await page.evaluate(() => document.documentElement.scrollWidth),
+          320,
+        );
+        await page.getByText("修改密码", { exact: true }).click();
         const issue = page.getByText("授权对话助手 · 30 天", { exact: true });
         const before = (await get("settings")).tokens.length;
         await issue.click();
@@ -770,5 +787,40 @@ test("isolated local production server", async (t) => {
   );
   await t.test("21 events, four images, comics and goals", () =>
     autumn({ req, get, origin, password }),
+  );
+  await t.test(
+    "password rotation verifies current password, persists and invalidates sessions",
+    async () => {
+      const next = randomUUID();
+      const update = { current: password, change: { password: next } };
+      await req("account", update, {}, 401);
+      await req(
+        "account",
+        update,
+        { ...owner, origin: "https://invalid.example" },
+        403,
+      );
+      await req("account", { ...update, current: randomUUID() }, owner, 401);
+      await req(
+        "account",
+        { current: password, change: { email: "address@example.org" } },
+        owner,
+        400,
+      );
+      await req(
+        "account",
+        { current: password, change: { password: "short" } },
+        owner,
+        400,
+      );
+      await req("account", update);
+      await get("settings", owner, 401);
+      const stored = (await readFile(join(dir, "password.txt"), "utf8")).trim();
+      assert(!stored.includes(next));
+      await req("login", { password: stored }, {}, 401);
+      await req("login", { password }, {}, 401);
+      await req("login", { password: next });
+      await get("settings");
+    },
   );
 });

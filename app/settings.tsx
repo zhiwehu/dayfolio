@@ -1,6 +1,7 @@
 "use client";
 import { useState, useEffect } from "react";
 import { api } from "./journal";
+import Account from "./account";
 import Connection from "./connection";
 import PageLoad from "./pageload";
 import { LogOut } from "lucide-react";
@@ -56,6 +57,7 @@ export default function Settings({
         }}
       />
       {failed && <button onClick={() => refresh()}>更新设置失败，重试</button>}
+      <Account local={s.local} email={s.email} pending={s.pendingEmail} />
       <h2>连接与存储</h2>
       <p>
         {s.local ? "本机独立存储" : "云端私有存储"} · 原图{" "}
