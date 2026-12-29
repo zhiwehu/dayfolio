@@ -72,18 +72,16 @@ export default function Settings({
             agentScript={s.agentScript}
             refresh={refresh}
           />
-          {s.receipts.length > 0 ? (
-            <>
-              <strong>最近的同步回执</strong>
+          {s.receipts.length > 0 && (
+            <details className="connection-receipts">
+              <summary>最近同步记录 · {s.receipts.length} 天</summary>
               {s.receipts.map((r: any) => (
                 <small key={r.date}>
                   {r.date} · 已接收 {r.count} 条{" "}
                   {r.pending ? " · " + r.pending + " 个附件待重试" : ""}
                 </small>
               ))}
-            </>
-          ) : (
-            <small>尚未收到智能体写入</small>
+            </details>
           )}
         </article>
         {s.characters.length > 0 && (

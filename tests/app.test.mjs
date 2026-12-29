@@ -723,20 +723,61 @@ test("isolated local production server", async (t) => {
         await security.getByRole("button", { name: "验证新邮箱" }).click();
         await security.waitForURL(origin + "/login?changed=email");
         await security.close();
-        const issue = page.getByText("授权对话助手 · 30 天", { exact: true });
+        const issue = page.getByRole("button", { name: "连接新智能体" });
         const before = (await get("settings")).tokens.length;
+        assert.equal(
+          await page.locator(".connection-advanced").getAttribute("open"),
+          null,
+        );
         await issue.click();
+        await page.getByLabel("智能体名称").fill("对话助手");
+        const receipt = page.waitForResponse(
+          (r) =>
+            r.url().endsWith("/api/v1/tokens") &&
+            r.request().method() === "POST",
+        );
+        await page.getByRole("button", { name: "生成连接密钥" }).click();
+        const newlyIssued = await (await receipt).json();
+        await page.getByRole("button", { name: "复制接入指令" }).waitFor();
+        assert(
+          !(await page.locator("#connection").innerText()).includes(
+            newlyIssued.token,
+          ),
+        );
+        await page.getByRole("button", { name: "显示", exact: true }).click();
+        assert(
+          (await page.locator(".pair-key code").innerText()) ===
+            newlyIssued.token,
+        );
+        await page.getByRole("button", { name: "隐藏", exact: true }).click();
+        assert(
+          !(await page.locator("#connection").innerText()).includes(
+            newlyIssued.token,
+          ),
+        );
+        for (const width of [320, 390, 430, 1440]) {
+          await page.setViewportSize({ width, height: 844 });
+          assert.equal(
+            await page.evaluate(() => document.documentElement.scrollWidth),
+            width,
+          );
+        }
+        await page.setViewportSize({ width: 320, height: 844 });
         await page.getByText("已保存，隐藏密钥").click();
         await page.locator(".grant").filter({ hasText: "对话助手" }).waitFor();
-        assert.equal(await issue.count(), 0);
         await page.reload();
         await page.locator("#connection").waitFor();
-        assert.equal(await issue.count(), 0);
+        assert(await issue.isVisible());
         assert.equal((await get("settings")).tokens.length, before + 1);
-        await page.getByText("连接另一位助手或更换密钥").click();
-        await page.getByLabel("新的授权名称").fill("对话助手");
-        assert.ok(await page.getByText("创建新授权 · 30 天").isDisabled());
-        await page.getByText("首次连接怎么配置？").click();
+        assert.equal(await page.locator(".pair-key").count(), 0);
+        await issue.click();
+        await page.getByLabel("智能体名称").fill("对话助手");
+        assert.ok(
+          await page.getByRole("button", { name: "生成连接密钥" }).isDisabled(),
+        );
+        await page.getByRole("button", { name: "取消", exact: true }).click();
+        await page.getByText("高级设置与接入说明").click();
+        await page.getByText("本地 MCP / HTTP API 配置").click();
         assert.equal(
           await page.evaluate(() => document.documentElement.scrollWidth),
           320,

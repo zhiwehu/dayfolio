@@ -1478,3 +1478,132 @@ dialog {
   padding: 10px;
   border-radius: 10px;
 }
+
+/* Pairing is one guided action; transport-specific details remain optional. */
+.agent-connect,
+.grant-list,
+.pairing-guide,
+.connection-advanced-body {
+  display: grid;
+  min-width: 0;
+  gap: 12px;
+}
+.connection-intro {
+  margin: 0;
+  color: var(--dim);
+  font-size: 14px;
+}
+.grant-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.grant-status {
+  background: #f3eee1;
+  border-radius: 12px;
+  padding: 2px 8px;
+  font-size: 11px;
+  color: #786849;
+}
+.grant-status.used {
+  background: #e3f1df;
+  color: var(--green);
+}
+.connection .grant-list {
+  gap: 0;
+}
+.connection .grant-list > strong {
+  padding: 6px 0;
+}
+.connect-new {
+  min-height: 46px;
+  justify-content: center;
+}
+.connect-new svg {
+  width: 17px;
+  height: 17px;
+}
+.pairing-guide {
+  padding: 14px;
+  border-radius: 14px;
+  background: #f7f9f4;
+  border: 1px solid var(--line);
+}
+.pairing-guide h3,
+.pairing-guide p {
+  margin: 0;
+}
+.pairing-guide h3 {
+  font-size: 17px;
+}
+.pair-step {
+  display: grid;
+  grid-template-columns: 25px minmax(0, 1fr);
+  gap: 10px;
+  align-items: start;
+  padding-top: 12px;
+  border-top: 1px dashed var(--line);
+}
+.pair-step > div {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.pair-step p {
+  font-size: 13px;
+  color: var(--dim);
+}
+.pair-number {
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  height: 25px;
+  width: 25px;
+  background: #e3f1df;
+  color: var(--green);
+  font-weight: 650;
+}
+.pair-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.pair-actions > * {
+  flex: 1 1 100px;
+  min-width: 0;
+}
+.copy-action button,
+.pair-actions button {
+  min-height: 42px;
+  justify-content: center;
+}
+.copy-action button {
+  width: 100%;
+  background: var(--paper);
+  border: 1px solid var(--line);
+}
+.pair-key {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  background: white;
+  border: 1px solid var(--line);
+  padding: 7px 9px;
+  border-radius: 10px;
+}
+.pair-key code {
+  flex: 1;
+  min-width: 0;
+}
+.pair-key button {
+  flex: none;
+  color: var(--green);
+}
+.connection-advanced-body > p {
+  margin: 0;
+}
+.connection-receipts small {
+  display: block;
+  margin: 4px 0;
+}
