@@ -343,6 +343,32 @@ export async function put(id: string, body: Buffer, mime: string) {
     }),
   );
 }
+// Used only for verified local restore. Never overwrite an existing attachment.
+export async function putRestoredMedia(name: string, data: Buffer) {
+  if (!local || !/^[0-9a-f-]{36}(-thumb)?$/.test(name))
+    fail(400, "restore_file");
+  const destination = path.join(root, name);
+  const temp = path.join(root, ".restore-" + randomUUID());
+  try {
+    await fs.writeFile(temp, data, { mode: 0o600, flag: "wx" });
+    try {
+      await fs.link(temp, destination);
+      return true;
+    } catch (err: any) {
+      if (err.code !== "EEXIST") throw err;
+      const meta = await fs.lstat(destination);
+      if (
+        !meta.isFile() ||
+        meta.size !== data.length ||
+        hash(await fs.readFile(destination)) !== hash(data)
+      )
+        fail(409, "restore_media_conflict");
+      return false;
+    }
+  } finally {
+    await fs.rm(temp, { force: true });
+  }
+}
 export async function read(id: string) {
   if (local) return fs.readFile(root + "/" + id);
   const r = await client().send(

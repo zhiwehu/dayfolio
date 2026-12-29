@@ -7,6 +7,7 @@ import PageLoad from "./pageload";
 import { ArrowUpRight, Code, LogOut } from "lucide-react";
 import Goals from "./goals";
 import FullBackup from "./full-backup";
+import BackupImport from "./backup-import";
 export default function Settings({
   appearance,
   invalidate,
@@ -118,6 +119,7 @@ export default function Settings({
         >
           <h2 id="download-journal-title">下载手账</h2>
           <FullBackup local={s.local} />
+          <BackupImport local={s.local} refresh={refresh} />
           <details className="download-options">
             <summary>只导出指定日期</summary>
             <form

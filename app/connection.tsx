@@ -1,6 +1,15 @@
 "use client";
 import { useEffect, useState } from "react";
-import { CheckCircle2, MessageCircleHeart, Plus } from "lucide-react";
+import {
+  CheckCircle2,
+  Copy,
+  MessageCircleHeart,
+  Plus,
+  X,
+  Clock3,
+  ArrowLeft,
+  RefreshCw,
+} from "lucide-react";
 import { api } from "./journal";
 
 type Pairing = { id: string; name: string; expires: number };
@@ -43,7 +52,7 @@ function CopyButton({
           }
         }}
       >
-        {label}
+        <Copy aria-hidden="true" /> {label}
       </button>
       {feedback && <small aria-live="polite">{feedback}</small>}
       {failed && !secret && <code>{text}</code>}
@@ -83,6 +92,7 @@ export default function Connection({
   const active = tokens.filter((t) => !t.revoked && t.expires > Date.now());
   const [waiting, setWaiting] = useState("");
   const [copyFailed, setCopyFailed] = useState(false);
+  const [showWaitingHelp, setShowWaitingHelp] = useState(false);
   useEffect(() => {
     if (!waiting) return;
     const timer = setInterval(() => void refresh(), 3000);
@@ -108,7 +118,7 @@ export default function Connection({
               "scripts/connect-agent.mjs",
           );
     const alias = quote(label);
-    return `请连接或更新我的 Dayfolio 本地私人健康手账（${service}），助手名称：${label}。先确认已有授权的本机执行能力且可访问 /api/v1/health；云端无本机桥接时直接说明不能连接，不开放端口。读取 ${skill} 获取最新规则。如果已经为同一站点和助手配置过安全凭据，先核验现有连接，成功即保留，不重复授权。如果我明确选择了手动连接并生成新的连接码，请用已授权的本机安全凭据输入方式保存它（不要把码发到聊天或云端），并验证该连接；否则使用 Dayfolio 提供的本机连接工具（Docker 版确认正确的 Compose 项目）执行 ${command} connect ${alias}。若返回 pending，打开本机授权页面或告诉我地址，核对配对编号前 8 位，等待我在手账里允许连接，再执行同一条 ${command} connect ${alias}；返回 connected 后即完成。不要索要、读取或回显密钥，不要在连接检查时读写日记。若现有授权已撤销、过期或命令要求重新授权，停止同步与重试并告诉我，不得自动忘记连接、更换凭据或重新配对；只有我明确重新授权后再按指南操作。后续使用 ${command} api ${alias} METHOD PATH（JSON 从标准输入传入，写入时把幂等键作为 PATH 之后的参数；附件按指南使用 upload）或 ${command} mcp ${alias}；已有手动连接则保留原通道。连接正常后只报告授权编号、权限、到期日；已开启自动记录时保留原设置，未开启时询问我是否开启。自动记录开启后，按指南记录我已发生的生活事实和截图，自动对照每日目标，按我要求的时间或对话结束时复盘；不重复写入，不记录计划与假设。若工具不兼容，请说明，不能绕过批准。`;
+    return `请连接或更新我的 Dayfolio 本地私人健康手账（${service}），助手名称：${label}。先确认已有授权的本机执行能力且可访问 /api/v1/health；云端无本机桥接时直接说明不能连接，不开放端口。读取 ${skill} 获取最新规则。如果已经为同一站点和助手配置过安全凭据，先核验现有连接，成功即保留，不重复授权。如果我明确选择了手动连接并生成新的连接码，请用已授权的本机安全凭据输入方式保存它（不要把码发到聊天或云端），并验证该连接；否则使用 Dayfolio 提供的本机连接工具（Docker 版确认正确的 Compose 项目）执行 ${command} connect ${alias}。若返回 pending，打开本机授权页面或告诉我地址，核对配对编号前 8 位，等待我在手账里允许连接，再执行同一条 ${command} connect ${alias}；返回 connected 后即完成。不要索要、读取或回显密钥，不要在连接检查时读写日记。若现有授权已撤销、过期或命令要求重新授权，停止同步与重试并告诉我，不得自动忘记连接、更换凭据或重新配对；只有我明确重新授权后再按指南操作。后续使用 ${command} api ${alias} METHOD PATH（JSON 从标准输入传入，写入时把幂等键作为 PATH 之后的参数；附件按指南使用 upload）或 ${command} mcp ${alias}；已有手动连接则保留原通道。连接正常后只报告授权编号、权限、到期日；已开启自动记录时保留原设置，未开启时询问我是否开启。自动记录开启后，按指南记录我已发生的生活事实和截图，自动对照每日目标，按我要求的时间或对话结束时复盘；不重复写入，不记录计划与假设。若你没有本机程序执行能力，且安全凭据通道无法访问本机服务，请直接告诉我本地版不受支持；不要让我生成连接码、开放端口或重复尝试。我可以自行选择线上版。若工具不兼容，请说明，不能绕过批准。`;
   };
   const connectionPrompt = (label: string) =>
     local ? quickPrompt(label) : manualPrompt(label);
@@ -116,6 +126,7 @@ export default function Connection({
     const prompt = connectionPrompt(label);
     setWaiting(prompt);
     setCopyFailed(false);
+    setShowWaitingHelp(false);
     try {
       await navigator.clipboard.writeText(prompt);
     } catch {
@@ -130,7 +141,7 @@ export default function Connection({
       await api("pairing/" + (approve ? "approve" : "deny"), { id: p.id });
       setNotice(
         approve
-          ? "已允许连接。请告诉智能体完成连接检查；尚未开启自动记录。"
+          ? "已允许连接。回到助手的聊天窗口，完成连接检查。"
           : "已拒绝连接请求。",
       );
       if (approve) {
@@ -199,19 +210,21 @@ export default function Connection({
   }
   return (
     <div className="agent-connect">
-      <div className="connection-welcome">
-        <span className="connection-welcome-icon">
-          <MessageCircleHeart aria-hidden="true" />
-        </span>
-        <div>
-          <strong>边聊边记，不用填表</strong>
-          <p>连接你常用的 AI 助手，它就能把你分享的生活点滴记进手账。</p>
+      {active.length === 0 && !waiting && !issued && !creating && (
+        <div className="connection-welcome">
+          <span className="connection-welcome-icon">
+            <MessageCircleHeart aria-hidden="true" />
+          </span>
+          <div>
+            <strong>边聊边记，不用填表</strong>
+            <p>连接常用的 AI 助手，把你分享的生活点滴记进手账。</p>
+          </div>
+          <div className="connection-example" aria-label="记录示例">
+            <span>你：刚喝了 300 毫升水</span>
+            <span>助手：已帮你记下 💧</span>
+          </div>
         </div>
-        <div className="connection-example" aria-label="记录示例">
-          <span>你：刚喝了 300 毫升水</span>
-          <span>助手：已帮你记下 💧</span>
-        </div>
-      </div>
+      )}
       {justRevoked && (
         <section className="revoked-notice" aria-label="撤销授权通知">
           <strong>
@@ -268,90 +281,155 @@ export default function Connection({
       )}
       {visibleGrants.length > 0 && (
         <div className="grant-list">
-          <strong>我的助手 · {visibleGrants.length}</strong>
-          <small className="grant-reconnect-hint">
-            第一次连接或更新时，都把连接文字发给对应的助手。
-          </small>
+          <div className="grant-list-heading">
+            <strong>
+              我的助手 <span>{visibleGrants.length}</span>
+            </strong>
+            <small>复制连接文字，发给对应助手即可检查或更新。</small>
+          </div>
           {visibleGrants.map((t) => (
-            <div className="between grant" key={t.id}>
-              <div>
-                <span className="grant-title">
-                  <strong>{t.name}</strong>
-                  <span
-                    className={"grant-status" + (t.last_used_at ? " used" : "")}
-                  >
-                    {t.last_used_at ? "已记录过" : "等待首次记录"}
-                  </span>
+            <article className="grant grant-card" key={t.id}>
+              <div className="grant-identity">
+                <span className="grant-avatar">
+                  <MessageCircleHeart aria-hidden="true" />
                 </span>
-                <small>
-                  {t.last_used_at
-                    ? "最近记录 " +
-                      new Date(t.last_used_at).toLocaleString("zh-CN", {
-                        timeZone: "Asia/Shanghai",
-                        month: "numeric",
-                        day: "numeric",
-                        hour: "2-digit",
-                        minute: "2-digit",
-                      })
-                    : t.scopes.includes("journal:write")
-                      ? "连接后，助手可帮你记录生活"
-                      : "只允许查看摘要"}
-                </small>
+                <div className="grant-name">
+                  <span className="grant-title">
+                    <strong>{t.name}</strong>
+                    <span
+                      className={
+                        "grant-status" + (t.last_used_at ? " used" : "")
+                      }
+                    >
+                      {!t.scopes.includes("journal:write")
+                        ? "只读授权"
+                        : t.last_used_at
+                          ? "已记录"
+                          : "已授权 · 待首次记录"}
+                    </span>
+                  </span>
+                  <small>
+                    {t.last_used_at
+                      ? "最近记录 " +
+                        new Date(t.last_used_at).toLocaleString("zh-CN", {
+                          timeZone: "Asia/Shanghai",
+                          month: "numeric",
+                          day: "numeric",
+                          hour: "2-digit",
+                          minute: "2-digit",
+                        })
+                      : t.scopes.includes("journal:write")
+                        ? "回到助手的聊天窗口，试着记录一件小事。"
+                        : "只允许查看摘要。"}
+                  </small>
+                </div>
+              </div>
+              <div className="grant-actions">
                 <div className="grant-reconnect">
                   <CopyButton
                     text={connectionPrompt(t.name)}
                     label="复制连接文字"
                   />
                 </div>
-                <details className="grant-info">
-                  <summary>连接详情</summary>
-                  <small>
-                    编号 {t.id.slice(0, 8)} ·{" "}
-                    {t.scopes.includes("journal:write")
-                      ? "可记录"
-                      : "只读或受限"}{" "}
-                    ·{" "}
-                    {new Date(t.expires).toLocaleDateString("zh-CN", {
-                      timeZone: "Asia/Shanghai",
-                    })}{" "}
-                    到期
-                  </small>
-                </details>
+                <button
+                  className="grant-disconnect"
+                  type="button"
+                  disabled={busy}
+                  aria-label={"断开 " + t.name + " " + t.id.slice(0, 8)}
+                  onClick={() => revoke(t)}
+                >
+                  断开
+                </button>
               </div>
-              <button
-                type="button"
-                disabled={busy}
-                aria-label={"断开 " + t.name + " " + t.id.slice(0, 8)}
-                onClick={() => revoke(t)}
-              >
-                断开
-              </button>
-            </div>
+              <details className="grant-info">
+                <summary>连接详情</summary>
+                <small>
+                  编号 {t.id.slice(0, 8)} ·{" "}
+                  {t.scopes.includes("journal:write") ? "可记录" : "只读或受限"}{" "}
+                  ·{" "}
+                  {new Date(t.expires).toLocaleDateString("zh-CN", {
+                    timeZone: "Asia/Shanghai",
+                  })}{" "}
+                  到期
+                </small>
+              </details>
+            </article>
           ))}
         </div>
       )}
-      {waiting ? (
-        <section className="pairing-guide" aria-label="等待智能体发起请求">
-          <h3>让 {name} 连接手账</h3>
-          <p>
-            {copyFailed
-              ? "请复制下方文字，粘贴到助手的聊天里。"
-              : "连接文字已复制，粘贴到助手的聊天里。"}{" "}
-            不含私人连接码。
-          </p>
-          <div className="pair-actions">
-            <CopyButton text={waiting} label="再次复制连接文字" />
-            <button type="button" onClick={() => refresh()}>
-              刷新
-            </button>
-          </div>
-          {copyFailed && (
-            <textarea readOnly value={waiting} aria-label="接入指令" />
-          )}
-          <small>
-            助手发起连接后，这里会自动出现请求。核对编号，点击「允许连接」。
-          </small>
+      {notice && !justRevoked && (
+        <div className="connection-notice" role="status">
+          <span>{notice}</span>
           <button
+            type="button"
+            aria-label="关闭连接提示"
+            onClick={() => setNotice("")}
+          >
+            <X aria-hidden="true" />
+          </button>
+        </div>
+      )}
+      {waiting ? (
+        <section
+          className="pairing-guide pairing-waiting"
+          aria-label="等待智能体发起请求"
+        >
+          <div className="pairing-wait-title">
+            <span className="grant-avatar">
+              <MessageCircleHeart aria-hidden="true" />
+            </span>
+            <div>
+              <h3>连接 {name}</h3>
+              <small>完成下面两步，就可以边聊边记。</small>
+            </div>
+          </div>
+          <div className="pairing-wait-step">
+            <span className="pair-number">1</span>
+            <div>
+              <strong>{copyFailed ? "复制连接文字" : "连接文字已复制"}</strong>
+              <p>打开 {name} 的聊天窗口，粘贴文字并发送。</p>
+              <CopyButton text={waiting} label="再次复制" />
+              {copyFailed && (
+                <textarea readOnly value={waiting} aria-label="接入指令" />
+              )}
+            </div>
+          </div>
+          <div className="pairing-wait-step">
+            <span className="pair-number">2</span>
+            <div>
+              <strong>回到这里，确认连接</strong>
+              <p>看到助手的请求后，核对编号并允许连接。</p>
+              <div className="pairing-wait-status" role="status">
+                <Clock3 aria-hidden="true" />
+                <span>等待 {name} 发起请求 · 自动检查</span>
+                <button
+                  type="button"
+                  aria-label="刷新连接状态"
+                  onClick={() => refresh()}
+                >
+                  <RefreshCw aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+          </div>
+          {local && (
+            <div className="pairing-wait-help">
+              <button
+                type="button"
+                aria-expanded={showWaitingHelp}
+                onClick={() => setShowWaitingHelp(!showWaitingHelp)}
+              >
+                助手说无法连接？
+              </button>
+              {showWaitingHelp && (
+                <p>
+                  本地手账需要助手能在这台电脑上运行连接工具，或者直接安全访问本机服务。如果它两种方式都不支持，请停止尝试。可以选择线上版手账（需重新授权），或改用支持本机连接的助手。不必生成连接码，也不必开放端口。
+                </p>
+              )}
+            </div>
+          )}
+          <button
+            className="pairing-back"
             type="button"
             onClick={() => {
               setWaiting("");
@@ -359,7 +437,7 @@ export default function Connection({
               setName("");
             }}
           >
-            返回
+            <ArrowLeft aria-hidden="true" /> 返回
           </button>
         </section>
       ) : issued ? (
@@ -464,7 +542,9 @@ export default function Connection({
           </div>
           {local && (
             <>
-              <small>此方式需要助手能操作安装手账的这台电脑。</small>
+              <small>
+                本地版需要助手能在这台电脑运行连接工具。若助手仅支持在线服务，可选择线上版。
+              </small>
               <details className="manual-connect">
                 <summary>助手无法自动连接？</summary>
                 <button
@@ -480,7 +560,10 @@ export default function Connection({
         </form>
       ) : (
         <button
-          className="green connect-new"
+          className={
+            "connect-new " +
+            (visibleGrants.length ? "connect-add-another" : "green")
+          }
           disabled={busy}
           type="button"
           onClick={() => {
@@ -492,7 +575,6 @@ export default function Connection({
           <Plus aria-hidden="true" /> 连接新助手
         </button>
       )}
-      {notice && !justRevoked && <small aria-live="polite">{notice}</small>}
       <details className="connection-advanced">
         <summary>连接遇到问题？</summary>
         <div className="connection-advanced-body">
@@ -501,7 +583,7 @@ export default function Connection({
           </p>
           {local && (
             <p>
-              请保持安装手账的电脑开机，并确认助手可以操作这台电脑。远程助手若没有获得本机访问权限，就不能直接连接。
+              请保持安装手账的电脑开机。若助手不能在电脑上运行连接工具，也不能安全访问本机服务，就无法使用本地版。此时请选择支持本地连接的助手，或者使用线上版，不需要开放电脑端口。
             </p>
           )}
           <p>
