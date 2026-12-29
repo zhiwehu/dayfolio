@@ -1183,10 +1183,12 @@ test("isolated local production server", async (t) => {
             .allTextContents(),
           ["kg", "mL/天", "小时/天", "分钟/天", "次/天", "分钟/天"],
         );
-        const downloads = page.locator(".download-journal");
-        assert.equal(await downloads.count(), 1);
-        assert(!(await downloads.locator(".journal-export").isVisible()));
-        await downloads.getByText("只导出指定日期", { exact: true }).click();
+        const downloadsCard = page.locator(".download-journal");
+        assert.equal(await downloadsCard.count(), 1);
+        assert(!(await downloadsCard.locator(".journal-export").isVisible()));
+        await downloadsCard
+          .getByText("只导出指定日期", { exact: true })
+          .click();
         for (const width of [320, 390, 1440]) {
           await page.setViewportSize({ width, height: 844 });
           const form = page.locator(".journal-export");
