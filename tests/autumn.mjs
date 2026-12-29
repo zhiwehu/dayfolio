@@ -285,7 +285,18 @@ export async function autumn({ req, get, origin, password }) {
     assert.equal(await page.locator(".evidence img").count(), 4);
     assert.equal(await page.locator(".health details").count(), 0);
     assert.doesNotMatch(await page.locator(".health").innerText(), /阅读|冥想/);
-    assert.match(await page.locator(".chapters").innerText(), /21:40 记录时间/);
+    assert.equal(await page.locator(".opening .chapters").count(), 0);
+    assert.equal(
+      await page.locator(".comic-chapter-nav").getAttribute("open"),
+      null,
+    );
+    assert.match(
+      await page
+        .locator(".comic-chapter-buttons button")
+        .last()
+        .getAttribute("aria-label"),
+      /21:40 记录时间/,
+    );
     assert.equal(
       (await page.locator(".moments").innerText()).split(
         "傍晚做了一组力量训练。",
@@ -335,7 +346,8 @@ export async function autumn({ req, get, origin, password }) {
       await page.locator(".viewer img").evaluate((n) => n.decode());
       await page.keyboard.press("Escape");
     }
-    await page.locator(".chapters button").last().click();
+    await page.locator(".comic-chapter-nav summary").click();
+    await page.locator(".comic-chapter-buttons button").last().click();
     assert.match(await page.locator(".moment.lit").innerText(), /灯下读完/);
     assert.equal(
       await page.getByRole("img", { name: "选中的记录" }).count(),
@@ -369,7 +381,7 @@ export async function autumn({ req, get, origin, password }) {
         await preview("selected-paw");
       }
     }
-    await page.locator(".chapters button").last().click();
+    await page.locator(".comic-chapter-buttons button").last().click();
     assert.equal(await page.locator(".moment-paw").count(), 0);
     await page.locator(".moment summary").click();
     assert.match(await page.locator(".moment details").innerText(), /深睡/);
@@ -464,6 +476,9 @@ export async function autumn({ req, get, origin, password }) {
     await page.goto(origin + "/journal/" + day);
     await page.getByRole("button", { name: /上一篇/ }).click();
     await page.locator(".landscape img").evaluate((img) => img.decode());
+    assert.equal(await page.locator(".opening .chapters").count(), 0);
+    assert.equal(await page.locator(".comic-chapter-nav").count(), 0);
+    assert.match(await page.locator(".opening").innerText(), /今日小记/);
     await page.getByLabel("个人设置").click();
     await page.getByRole("button", { name: "赤陶" }).click();
     await page.getByRole("button", { name: "日记", exact: true }).click();

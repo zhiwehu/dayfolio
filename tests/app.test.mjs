@@ -951,7 +951,10 @@ test("isolated local production server", async (t) => {
         await security.goto(origin + "/settings");
         const novice = security.locator("#connection");
         await novice.waitFor();
-        assert.match(await novice.innerText(), /边聊边记，不用填表/);
+        assert(await novice.innerText());
+        if (await novice.locator(".grant").count())
+          assert.equal(await novice.locator(".connection-example").count(), 0);
+        else assert.match(await novice.innerText(), /边聊边记，不用填表/);
         assert.doesNotMatch(
           await novice.innerText(),
           /HTTPS|MCP|HTTP API|localhost/,
@@ -1119,6 +1122,10 @@ test("isolated local production server", async (t) => {
         await page.setViewportSize({ width: 320, height: 844 });
         await page.getByText("已完成，收起连接码").click();
         await page.locator(".grant").filter({ hasText: "对话助手" }).waitFor();
+        assert.equal(await page.locator(".connection-example").count(), 0);
+        assert(
+          await page.locator(".grant-card .grant-actions").first().isVisible(),
+        );
         await page.reload();
         await page.locator("#connection").waitFor();
         assert(await issue.isVisible());

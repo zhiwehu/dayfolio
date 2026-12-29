@@ -774,38 +774,15 @@ export default function Journal({
   const volume = a.dates.indexOf(d) + 1;
   const sceneEvents = events.filter((e) => displayTime(e)),
     moments = [...new Set(sceneEvents.map((e) => stamp(e)))],
-    stops = moments
-      .filter(
-        (t, i) =>
-          moments.length <= 4 ||
-          [
-            0,
-            Math.round((moments.length - 1) / 3),
-            Math.round(((moments.length - 1) * 2) / 3),
-            moments.length - 1,
-          ].includes(i),
-      )
-      .map((t) => {
-        const g = sceneEvents.filter((e) => stamp(e) === t);
-        return {
-          caption: [
-            ...new Set(
-              g.map(
-                (e) => e.payload.action || e.payload.meal || labels[e.kind],
-              ),
-            ),
-          ].join("、"),
-          time: t,
-          linked_event_ids: g.map((e) => e.id),
-        };
-      }),
-    chapters =
-      comic?.panels.map((p: { linked_event_ids: string[] }) => {
-        const first = events.find(
-          (e) => p.linked_event_ids.includes(e.id) && displayTime(e),
-        );
-        return { ...p, time: first ? stamp(first) : "时间未知" };
-      }) || stops,
+    chapters: { linked_event_ids: string[]; caption: string; time: string }[] =
+      comic?.panels.map(
+        (p: { linked_event_ids: string[]; caption: string }) => {
+          const first = events.find(
+            (e) => p.linked_event_ids.includes(e.id) && displayTime(e),
+          );
+          return { ...p, time: first ? stamp(first) : "时间未知" };
+        },
+      ) || [],
     focus = picked
       ? {
           time: picked,
@@ -854,7 +831,7 @@ export default function Journal({
       await downloadDay({
         date: d,
         weekday: names[weekday],
-        title: review?.title || d.slice(5).replace("-", " 月 ") + " 日的片段",
+        title: review?.title || "今日小记",
         summary: review?.daily_summary,
         comic: comic ? url(comic.media_id) : undefined,
         stats,
@@ -1058,9 +1035,7 @@ export default function Journal({
                     </div>
                     <h1>
                       {review?.title ||
-                        (events.length
-                          ? d.slice(5).replace("-", " 月 ") + " 日的片段"
-                          : "这一页，留给时光。")}
+                        (events.length ? "今日小记" : "这一页，留给时光。")}
                     </h1>
                     <svg className="underline" viewBox="0 0 230 15">
                       <path
@@ -1073,11 +1048,8 @@ export default function Journal({
                     {review?.daily_summary ? (
                       <p>{review.daily_summary}</p>
                     ) : events.length ? (
-                      <p>
-                        {events.length} 条记录 ·{" "}
-                        {[...new Set(events.map((e) => labels[e.kind]))].join(
-                          "、",
-                        )}
+                      <p className="opening-record-count">
+                        已记录 {events.length} 个生活片段，今日小记待整理。
                       </p>
                     ) : (
                       <p>
@@ -1086,24 +1058,10 @@ export default function Journal({
                           : "这一天还没有同步记录。连接智能体后，聊天里的生活片段会出现在这里。"}
                       </p>
                     )}
-                    {chapters.length > 0 && (
-                      <div className="chapters">
-                        {chapters.map((x: any, i: number) => (
-                          <button
-                            key={i}
-                            aria-pressed={panel === i}
-                            onClick={() => {
-                              pick(undefined);
-                              choose(panel === i ? -1 : i);
-                            }}
-                          >
-                            <em>{i + 1}</em>
-                            <span>{x.caption}</span>
-                            <small>{x.time}</small>
-                            <ArrowUpRight aria-hidden="true" />
-                          </button>
-                        ))}
-                      </div>
+                    {review && review.source_revision !== a.revision && (
+                      <small className="opening-pending">
+                        已有新记录，小记待更新
+                      </small>
                     )}
                     {!comic && !a.agentActive && !events.length && (
                       <button className="green" onClick={connections}>
@@ -1162,6 +1120,35 @@ export default function Journal({
                         <span>{volume ? "Nº " + fmt(volume) : "—"}</span>
                       </div>
                     </div>
+                    {comic && chapters.length > 0 && (
+                      <details className="comic-chapter-nav">
+                        <summary>查看漫画对应的记录</summary>
+                        <div className="comic-chapter-buttons">
+                          {chapters.map((x, i) => (
+                            <button
+                              key={i}
+                              type="button"
+                              aria-pressed={panel === i}
+                              aria-label={
+                                "第 " +
+                                (i + 1) +
+                                " 格：" +
+                                x.caption +
+                                "，" +
+                                x.time
+                              }
+                              title={x.caption + " · " + x.time}
+                              onClick={() => {
+                                pick(undefined);
+                                choose(panel === i ? -1 : i);
+                              }}
+                            >
+                              第 {i + 1} 格
+                            </button>
+                          ))}
+                        </div>
+                      </details>
+                    )}
                     {comic?.style === "通用插画" &&
                       !comic.character_version && (
                         <small>通用插画（虚构人物，非本人肖像）</small>
