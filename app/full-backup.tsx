@@ -24,7 +24,7 @@ export default function FullBackup({ local }: { local: boolean }) {
     [progress, setProgress] = useState(0);
   return (
     <form
-      className="paper full-backup"
+      className="full-backup"
       onSubmit={async (e) => {
         e.preventDefault();
         if (busy) return;
@@ -80,7 +80,7 @@ export default function FullBackup({ local }: { local: boolean }) {
             MAX_BROWSER_BYTES
           )
             throw Error(
-              "备份超过浏览器 128 MiB 上限，请使用 README 中的完整备份命令。",
+              "手账较大，浏览器暂时无法完整下载。此次不会保存不完整的备份，请在电脑上使用大容量备份工具（见开发者指南）。",
             );
           const names = new Set<string>();
           let count = 0;
@@ -120,7 +120,7 @@ export default function FullBackup({ local }: { local: boolean }) {
             total += bytes.length;
             if (total > MAX_BROWSER_BYTES)
               throw Error(
-                "备份超过浏览器 128 MiB 上限，请使用 README 中的完整备份命令。",
+                "手账较大，浏览器暂时无法完整下载。此次不会保存不完整的备份，请在电脑上使用大容量备份工具（见开发者指南）。",
               );
             entries[f.name] = bytes;
             sums[f.name] = hash;
@@ -166,11 +166,8 @@ export default function FullBackup({ local }: { local: boolean }) {
         }
       }}
     >
-      <h2>完整备份</h2>
       <small>
-        保存整册日记、修订历史、原图、缩略图与 SHA-256
-        校验清单。排除登录会话及授权令牌。ZIP
-        包含私人资料，请存放在加密目录；不包含尚未完成的上传。
+        保存整本手账，包括日记、漫画和原始照片，之后可以恢复。需要再次确认登录信息。文件包含私人资料，请妥善保管。
       </small>
       {!local && (
         <label>
@@ -195,7 +192,7 @@ export default function FullBackup({ local }: { local: boolean }) {
         />
       </label>
       <button disabled={busy} className="green">
-        {busy ? "正在备份…" : "下载完整备份 ZIP"}
+        {busy ? "正在备份…" : "下载完整手账"}
       </button>
       {busy && <progress aria-label="完整备份进度" value={progress} max={1} />}
       {message && <p role="status">{message}</p>}
