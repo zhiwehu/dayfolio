@@ -837,12 +837,40 @@ test("isolated local production server", async (t) => {
             ).isError,
           );
           await req("characters/" + c.character_version + "/approve", {});
+          let releaseImage;
+          const imageGate = new Promise((resolve) => {
+            releaseImage = resolve;
+          });
+          await page.route(
+            "**/api/v1/media/" + art.media_id + "/access*",
+            async (route) => {
+              await imageGate;
+              await route.continue();
+            },
+          );
           await invoke("register_comic", comic);
           await page
             .locator(".moment")
             .filter({ hasText: "UI test" })
             .waitFor({ timeout: 15000 });
+          const frame = page.locator(".print");
           await page.getByLabel("放大漫画").waitFor();
+          await page.getByText("漫画正在加载…", { exact: true }).waitFor();
+          const bounds = [];
+          for (const width of [1440, 390]) {
+            await page.setViewportSize({ width, height: 900 });
+            const box = await frame.boundingBox();
+            assert(box.height > 200, "loading artwork reserves a full frame");
+            bounds.push(box);
+          }
+          releaseImage();
+          await page.locator(".comic-art img.loaded").waitFor();
+          for (const [index, width] of [1440, 390].entries()) {
+            await page.setViewportSize({ width, height: 900 });
+            const box = await frame.boundingBox();
+            assert(Math.abs(box.height - bounds[index].height) < 1);
+            assert(Math.abs(box.width - bounds[index].width) < 1);
+          }
           await req("tokens/" + auth.id, {}, owner, 200, "DELETE");
           const stopped = await client.callTool({
             name: "check_day",
