@@ -34,14 +34,7 @@ async function ready() {
   throw Error("Local instance not ready");
 }
 await ready();
-const pwd = compose(
-  "exec",
-  "-T",
-  "dayfolio",
-  "node",
-  "scripts/initial-password.mjs",
-).trim();
-assert(pwd.length >= 12 && !pwd.startsWith("scrypt-v1$"));
+const pwd = randomUUID();
 assert.equal(compose("exec", "-T", "dayfolio", "id", "-u").trim(), "1000");
 const req = async (path, body, headers = {}, status = 200) => {
   const r = await fetch(origin + "/api/v1/" + path, {
@@ -53,7 +46,17 @@ const req = async (path, body, headers = {}, status = 200) => {
   return r;
 };
 await req("days/" + day, undefined, {}, 401);
-const login = await req("login", { password: pwd });
+// Two simultaneous first-time requests can initialize only once.
+const attempt = () =>
+  fetch(origin + "/api/v1/setup", {
+    method: "POST",
+    headers: { origin, "Content-Type": "application/json" },
+    body: JSON.stringify({ password: pwd }),
+  });
+const attempts = await Promise.all([attempt(), attempt()]);
+assert.deepEqual(attempts.map((r) => r.status).sort(), [200, 409]);
+const login = attempts.find((r) => r.ok);
+await req("setup", { password: randomUUID() }, {}, 409);
 const owner = { cookie: login.headers.get("set-cookie").split(";")[0] };
 const initial = await (await req("days/" + day, undefined, owner)).json();
 assert.equal(

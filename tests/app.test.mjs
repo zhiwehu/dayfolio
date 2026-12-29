@@ -62,7 +62,67 @@ test("isolated local production server", async (t) => {
       }
     },
   );
-  const password = (await readFile(join(dir, "password.txt"), "utf8")).trim();
+  const password = randomUUID();
+  await assert.rejects(readFile(join(dir, "password.txt")), { code: "ENOENT" });
+  const setupPost = (body, headers = { origin }) =>
+    fetch(base + "setup", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...headers },
+      body: JSON.stringify(body),
+    });
+  await t.test(
+    "fresh local setup is same-origin, one-time and hashes the chosen password",
+    async () => {
+      assert.equal(
+        (await setupPost({ password }, { origin: "https://invalid.example" }))
+          .status,
+        403,
+      );
+      assert.equal(
+        (
+          await setupPost(
+            { password },
+            { origin, authorization: "Bearer synthetic" },
+          )
+        ).status,
+        403,
+      );
+      assert.equal((await setupPost({ password: "short" })).status, 400);
+      const browser = await chromium.launch();
+      try {
+        const page = await browser.newPage({
+          viewport: { width: 320, height: 800 },
+          serviceWorkers: "block",
+        });
+        await page.goto(origin + "/login");
+        await page.getByRole("heading", { name: "创建我的私人手账" }).waitFor();
+        await page.getByLabel("设置密码", { exact: true }).fill(password);
+        await page.getByLabel("确认密码", { exact: true }).fill(randomUUID());
+        await page.getByRole("button", { name: "设置密码并打开手账" }).click();
+        await page
+          .getByRole("alert")
+          .filter({ hasText: "两次输入的密码不一致" })
+          .waitFor();
+        assert.equal(
+          await page.evaluate(() => document.documentElement.scrollWidth),
+          320,
+        );
+        await page.getByLabel("确认密码", { exact: true }).fill(password);
+        await page.getByRole("button", { name: "设置密码并打开手账" }).click();
+        await page.locator(".folio").waitFor();
+      } finally {
+        await browser.close();
+      }
+      const stored = (await readFile(join(dir, "password.txt"), "utf8")).trim();
+      assert(stored.startsWith("scrypt-v1$"));
+      assert(!stored.includes(password));
+      assert.equal((await setupPost({ password: randomUUID() })).status, 409);
+      assert.equal(
+        (await readFile(join(dir, "password.txt"), "utf8")).trim(),
+        stored,
+      );
+    },
+  );
   let owner = {},
     agent = {},
     eventId,
@@ -215,8 +275,60 @@ test("isolated local production server", async (t) => {
     const replies = await Promise.all([issue(), issue()]);
     assert.deepEqual(replies.map((r) => r.status).sort(), [200, 409]);
     const grant = await replies.find((r) => r.ok).json();
-    await req("tokens/" + grant.id, {}, owner, 200, "DELETE");
-    await get("connection", { authorization: "Bearer " + grant.token }, 401);
+    const revoked = await req("tokens/" + grant.id, {}, owner, 200, "DELETE");
+    const ended = { authorization: "Bearer " + grant.token };
+    const refused = await get("connection", ended, 401);
+    assert.equal(refused.error.code, "grant_revoked");
+    assert.equal(refused.error.stop_sync, true);
+    assert.equal(
+      (
+        await req(
+          "events",
+          [],
+          { ...ended, "Idempotency-Key": randomUUID() },
+          401,
+        )
+      ).error.code,
+      "grant_revoked",
+    );
+    assert.equal(
+      (
+        await get(
+          "connection",
+          { authorization: "Bearer " + randomUUID() },
+          401,
+        )
+      ).error.code,
+      "unauthorized",
+    );
+    assert.equal(
+      (await req("tokens/" + grant.id, {}, owner, 200, "DELETE")).revoked_at,
+      revoked.revoked_at,
+    );
+    const metadata = (await get("settings")).tokens.find(
+      (x) => x.id === grant.id,
+    );
+    assert.equal(metadata.revoked_at, revoked.revoked_at);
+    assert.equal(metadata.hash, undefined);
+    // An expired fixture is isolated in this test's temporary local store.
+    const exp = await req("tokens", {
+      name: "expired fixture",
+      days: 1,
+      scopes: ["journal:write"],
+    });
+    const book = JSON.parse(await readFile(join(dir, "book.json"), "utf8"));
+    book.tokens.find((t) => t.id === exp.id).expires = Date.now() - 1000;
+    await writeFile(join(dir, "book.json"), JSON.stringify(book), {
+      mode: 0o600,
+    });
+    const expired = await get(
+      "connection",
+      { authorization: "Bearer " + exp.token },
+      401,
+    );
+    assert.equal(expired.error.code, "grant_expired");
+    assert.equal(expired.error.stop_sync, true);
+    assert.equal((await get(path)).events.length, 0);
   });
   const e = {
     journal_date: day,
@@ -596,13 +708,23 @@ test("isolated local production server", async (t) => {
             .waitFor({ timeout: 15000 });
           await page.getByLabel("放大漫画").waitFor();
           await req("tokens/" + auth.id, {}, owner, 200, "DELETE");
-          assert(
-            (
-              await client.callTool({
-                name: "check_day",
-                arguments: { journal_date: day },
-              })
-            ).isError,
+          const stopped = await client.callTool({
+            name: "check_day",
+            arguments: { journal_date: day },
+          });
+          assert(stopped.isError);
+          const detail = JSON.parse(stopped.content[0].text);
+          assert.equal(detail.code, "grant_revoked");
+          assert.equal(detail.stop_sync, true);
+          const latched = await client.callTool({
+            name: "record_message",
+            arguments: input,
+          });
+          assert(latched.isError);
+          assert.equal(latched.content[0].text, stopped.content[0].text);
+          assert.equal(
+            (await get(path)).events.filter((x) => x.id === eid).length,
+            1,
           );
         } finally {
           await client.close();
@@ -776,6 +898,42 @@ test("isolated local production server", async (t) => {
           await page.getByRole("button", { name: "生成连接密钥" }).isDisabled(),
         );
         await page.getByRole("button", { name: "取消", exact: true }).click();
+        assert(
+          await page.getByText("本机 Node 版", { exact: true }).isVisible(),
+        );
+        page.once("dialog", (dialog) => dialog.accept());
+        await page
+          .getByRole("button", {
+            name: "撤销 对话助手 " + newlyIssued.id.slice(0, 8),
+          })
+          .click();
+        await page.getByRole("region", { name: "撤销授权通知" }).waitFor();
+        assert(
+          await page.getByRole("button", { name: "复制撤销通知" }).isVisible(),
+        );
+        assert(
+          !(await page.locator("#connection").innerText()).includes(
+            newlyIssued.token,
+          ),
+        );
+        const ended = await get(
+          "connection",
+          { authorization: "Bearer " + newlyIssued.token },
+          401,
+        );
+        assert.equal(ended.error.code, "grant_revoked");
+        await page.getByRole("button", { name: "关闭提示" }).click();
+        await page.reload();
+        await page.locator("#connection").waitFor();
+        await page.locator(".grant-history summary").click();
+        assert(
+          await page
+            .locator(".inactive-grant")
+            .filter({ hasText: "对话助手" })
+            .getByRole("button", { name: "复制失效通知" })
+            .isVisible(),
+        );
+        await page.locator(".grant-history summary").click();
         await page.getByText("高级设置与接入说明").click();
         await page.getByText("本地 MCP / HTTP API 配置").click();
         assert.equal(

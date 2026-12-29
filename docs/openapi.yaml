@@ -19,7 +19,7 @@ paths:
     get:
       operationId: checkConnection
       security: [{bearer: []}]
-      description: Verify the current agent grant without reading or writing journal entries.
+      description: Verify the current agent grant without reading or writing journal entries. An exact revoked or expired grant receives HTTP 401 with error.code grant_revoked or grant_expired and stop_sync true. Stop automatic syncing and request a new explicit authorization from the owner.
       responses:
         '200':
           description: Current grant metadata
@@ -32,6 +32,28 @@ paths:
                   grant_id: {type: string, format: uuid}
                   scopes: {type: array, items: {type: string}}
                   expires: {type: integer, description: UTC epoch milliseconds}
+        '401': {$ref: '#/components/responses/Error'}
+        default: {$ref: '#/components/responses/Error'}
+  /setup:
+    post:
+      operationId: initializeLocalOwner
+      security: []
+      description: First-time local loopback deployment only, same-origin browser without bearer. Requires a completely new uninitialized diary, creates a salted password hash once and establishes an owner session. Never resets an existing or restored diary. Not available for cloud installations.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [password]
+              properties:
+                password: {type: string, format: password, minLength: 12, maxLength: 128, writeOnly: true}
+      responses:
+        '200': {description: Initialized and logged in}
+        '403': {description: Not same-origin or uses bearer}
+        '404': {description: Cloud deployment}
+        '409': {description: Already initialized}
         default: {$ref: '#/components/responses/Error'}
   /password-recovery/request:
     post:
@@ -446,6 +468,7 @@ components:
                 properties:
                   code: {type: string}
                   message: {type: string}
+                  stop_sync: {type: boolean, description: True when the presented grant was revoked or has expired; stop all automatic requests with this grant.}
                   request_id: {type: string, format: uuid}
   schemas:
     GoalInput:

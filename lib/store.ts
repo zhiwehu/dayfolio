@@ -108,7 +108,7 @@ function auth() {
   );
 }
 const passwordFile = path.join(root, "password.txt");
-// Initial installations use a generated secret. Replace it on user password change.
+// New local volumes use an owner-chosen password; existing/bootstrap secrets remain compatible.
 const localHash = (password: string, salt: string) =>
   new Promise<Buffer>((resolve, reject) =>
     scrypt(
@@ -119,8 +119,53 @@ const localHash = (password: string, salt: string) =>
       (err, key) => (err ? reject(err) : resolve(key)),
     ),
   );
+async function absent(file: string) {
+  try {
+    await fs.lstat(file);
+    return false;
+  } catch (e: any) {
+    if (e.code === "ENOENT") return true;
+    throw e;
+  }
+}
+export async function localSetupAvailable() {
+  return (
+    local &&
+    env.DAYFOLIO_LOCAL === "1" &&
+    /^http:\/\/127\.0\.0\.1:\d+$/.test(origin) &&
+    (await absent(passwordFile)) &&
+    (await absent(path.join(root, "book.json")))
+  );
+}
+export async function initializeLocalPassword(password: string) {
+  if (!(await localSetupAvailable())) fail(409, "already_initialized");
+  const salt = randomUUID();
+  const key = await localHash(password, salt);
+  const temp = passwordFile + "." + randomUUID();
+  await fs.mkdir(root, { mode: 0o700, recursive: true });
+  await fs.writeFile(
+    temp,
+    ["scrypt-v1", salt, key.toString("base64url")].join("$"),
+    { mode: 0o600, flag: "wx" },
+  );
+  try {
+    // Exclusive link, never replace a password created by another setup request.
+    if (!(await localSetupAvailable())) fail(409, "already_initialized");
+    await fs.link(temp, passwordFile).catch((e) => {
+      if (e.code === "EEXIST") fail(409, "already_initialized");
+      throw e;
+    });
+  } finally {
+    await fs.rm(temp, { force: true });
+  }
+}
 async function matchesPassword(password: string) {
-  const saved = (await fs.readFile(passwordFile, "utf8")).trim();
+  const saved = (
+    await fs.readFile(passwordFile, "utf8").catch((e) => {
+      if (e.code === "ENOENT") fail(401, "login_failed");
+      throw e;
+    })
+  ).trim();
   if (!saved.startsWith("scrypt-v1$"))
     return timingSafeEqual(
       Buffer.from(hash(password)),

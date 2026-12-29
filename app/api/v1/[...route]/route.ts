@@ -23,6 +23,7 @@ import {
   local,
   fail,
   login,
+  initializeLocalPassword,
   changeAccount,
   verifyEmailChange,
   requestPasswordRecovery,
@@ -74,7 +75,10 @@ async function handle(r: NextRequest) {
     )
       fail(403, "origin");
     const sensitive =
-      path === "backup/full" || p === "account" || p === "password-recovery";
+      path === "backup/full" ||
+      p === "account" ||
+      p === "password-recovery" ||
+      path === "setup";
     const k =
       Math.floor(Date.now() / 60000) +
       ":" +
@@ -108,6 +112,11 @@ async function handle(r: NextRequest) {
       !get && method !== "PUT"
         ? JSON.parse((await body(512000)).toString() || "{}")
         : {};
+    // First setup exists only on the local loopback deployment.
+    if (path === "setup") {
+      if (!local || !post) fail(404, "route");
+      if (bearer || r.headers.get("origin") !== origin) fail(403, "origin");
+    }
     // Password recovery is deliberately public but same-origin only, never agent-authenticated.
     if (p === "password-recovery") {
       if (
@@ -147,13 +156,28 @@ async function handle(r: NextRequest) {
     }
     return await transaction(!get && path !== "backup/full", async (b) => {
       const now = Date.now();
-      if (post && path === "login") {
-        const { email, password } = z
-          .object({
-            email: z.string().default(""),
-            password: z.string().min(1),
-          })
-          .parse(input);
+      if (post && (path === "login" || path === "setup")) {
+        const { email, password } =
+          path === "setup"
+            ? {
+                email: "",
+                ...z
+                  .strictObject({
+                    password: z
+                      .string()
+                      .min(12)
+                      .max(128)
+                      .refine((v) => v === v.trim()),
+                  })
+                  .parse(input),
+              }
+            : z
+                .object({
+                  email: z.string().default(""),
+                  password: z.string().min(1),
+                })
+                .parse(input);
+        if (path === "setup") await initializeLocalPassword(password);
         const key = await login(email, password);
         b.sessions = b.sessions.filter((s) => s.until > now).slice(-9);
         b.sessions.push({
@@ -177,18 +201,28 @@ async function handle(r: NextRequest) {
         );
         if (!m || m.alias || m.mime_type !== r.headers.get("content-type"))
           fail(403, "upload");
+        if (
+          !m.actors.some(
+            (actor: string) =>
+              actor === "owner" ||
+              b.tokens.some(
+                (t) => t.id === actor && !t.revoked && t.expires > now,
+              ),
+          )
+        )
+          fail(403, "upload");
         await put("staging-" + id, await body(max), m.mime_type);
         return json({ ok: true });
       }
-      const token = bearer
-        ? b.tokens.find(
-            (t) =>
-              !t.revoked &&
-              t.expires > now &&
-              t.hash === hash(bearer.replace(/^Bearer /, "")) &&
-              bearer.startsWith("Bearer "),
-          )
+      const tokenHash = bearer?.startsWith("Bearer ")
+        ? hash(bearer.slice(7))
         : null;
+      const token = tokenHash
+        ? b.tokens.find((t) => t.hash === tokenHash)
+        : null;
+      // A former holder learns only that their exact grant has ended, never diary data.
+      if (token?.revoked) fail(401, "grant_revoked");
+      if (token && !(token.expires > now)) fail(401, "grant_expired");
       const identity = bearer ? null : await session(b, cookie);
       if (bearer ? !token : !identity) fail(401, "unauthorized");
       if (get && path === "connection") {
@@ -374,8 +408,11 @@ async function handle(r: NextRequest) {
         allow();
         const t = b.tokens.find((x) => x.id === id);
         if (!t) fail(404, "missing");
-        t.revoked = true;
-        return json({ ok: true });
+        if (!t.revoked) {
+          t.revoked = true;
+          t.revoked_at = now;
+        }
+        return json({ ok: true, revoked_at: t.revoked_at ?? null });
       }
       if (post && path === "goals") {
         allow();
@@ -1043,8 +1080,19 @@ async function handle(r: NextRequest) {
       (e instanceof z.ZodError || e instanceof SyntaxError
         ? "invalid"
         : "unavailable");
+    const grantEnded = code === "grant_revoked" || code === "grant_expired";
     return NextResponse.json(
-      { error: { code, message: code, request_id } },
+      {
+        error: {
+          code,
+          message: grantEnded
+            ? (code === "grant_revoked" ? "授权已撤销" : "授权已到期") +
+              "，停止自动同步，等待所有者重新授权。"
+            : code,
+          request_id,
+          ...(grantEnded ? { stop_sync: true } : {}),
+        },
+      },
       {
         status: e.safe ? e.status : code === "invalid" ? 400 : 503,
         headers: { "Cache-Control": "no-store" },

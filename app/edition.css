@@ -2132,3 +2132,88 @@ dialog {
     padding-top: 6px;
   }
 }
+
+/* Owner-visible deployment and authorization lifecycle. */
+.connection-mode {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: var(--wash);
+}
+.connection-mode-icon {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  flex: none;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  color: var(--green);
+}
+.connection-mode-icon svg {
+  width: 23px;
+  height: 23px;
+}
+.connection-mode small {
+  display: block;
+  font-size: 12px;
+}
+.connection-local-note {
+  padding: 10px 12px;
+  background: var(--paper);
+  border: 1px dashed var(--line);
+  border-radius: 12px;
+}
+.revoked-notice {
+  display: grid;
+  gap: 8px;
+  padding: 14px;
+  background: color-mix(in srgb, var(--highlight) 20%, var(--paper));
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+.revoked-notice strong {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.revoked-notice strong svg {
+  width: 20px;
+  flex: none;
+  color: var(--green);
+}
+.revoked-notice button {
+  min-height: 44px;
+}
+.grant-history summary {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  justify-content: flex-start;
+  min-height: 44px;
+}
+.grant-history summary:after {
+  margin-left: auto;
+}
+.grant-history summary svg {
+  width: 16px;
+  flex: none;
+}
+.grant-history p {
+  color: var(--dim);
+  font-size: 13px;
+}
+.inactive-grant {
+  display: grid;
+  gap: 6px;
+  padding: 12px 0;
+  border-top: 1px dashed var(--line);
+}
+.grant-status.ended {
+  background: #fae3da;
+  color: #903820;
+}

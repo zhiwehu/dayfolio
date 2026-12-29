@@ -26,7 +26,9 @@ const id = z.uuid(),
   time = z.iso.datetime({ offset: true }),
   digest = (b) => createHash("sha256").update(b).digest("hex");
 class Failure extends Error {}
+let endedGrant;
 async function request(path, data, method = data ? "POST" : "GET", key) {
+  if (endedGrant) throw new Failure(endedGrant);
   for (let i = 0; i < 4; i++) {
     const r = await fetch(base + "/api/v1/" + path, {
       method,
@@ -42,13 +44,20 @@ async function request(path, data, method = data ? "POST" : "GET", key) {
     if (r?.ok) return r.json();
     if (r && r.status < 500 && r.status !== 429) {
       const err = (await r.json().catch(() => null))?.error;
-      throw new Failure(
-        JSON.stringify({
-          status: r.status,
-          code: err?.code,
-          request_id: err?.request_id,
-        }),
-      );
+      const detail = JSON.stringify({
+        status: r.status,
+        code: err?.code,
+        request_id: err?.request_id,
+        ...(r.status === 401
+          ? {
+              stop_sync: true,
+              message:
+                "Dayfolio 授权已失效。停止自动记录、复盘及重试，告知用户。请等待新的独立授权并重新启动连接；不得换用其他凭据继续写入。",
+            }
+          : {}),
+      });
+      if (r.status === 401) endedGrant = detail;
+      throw new Failure(detail);
     }
     if (method === "PATCH") break;
     if (i < 3) await wait(500 * 2 ** i + Math.floor(Math.random() * 300));

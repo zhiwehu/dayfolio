@@ -75,6 +75,8 @@ export async function api(
       location.replace("/login");
     if (out.error?.code === "active_grant")
       throw Error("已有同名有效授权，请核对下方列表。");
+    if (out.error?.code === "already_initialized")
+      throw Error("already_initialized");
     throw Error(
       (
         {
@@ -403,10 +405,11 @@ export function Modal({
     </dialog>
   );
 }
-function Login({ local }: { local: boolean }) {
+function Login({ local, needsSetup }: { local: boolean; needsSetup: boolean }) {
   const [busy, setBusy] = state(false);
   const [changed, notify] = state(false);
   const [recover, setRecover] = state(false);
+  const [setupError, setSetupError] = state("");
   effect(() => {
     if (new URLSearchParams(location.search).has("changed")) notify(true);
   }, []);
@@ -424,13 +427,29 @@ function Login({ local }: { local: boolean }) {
           e.preventDefault();
           if (busy) return;
           setBusy(true);
+          setSetupError("");
           try {
+            const fields = Object.fromEntries(new FormData(e.currentTarget));
+            if (needsSetup && fields.password !== fields.confirm_password) {
+              setSetupError("两次输入的密码不一致");
+              setBusy(false);
+              return;
+            }
             await api(
-              "login",
-              Object.fromEntries(new FormData(e.currentTarget)),
+              needsSetup ? "setup" : "login",
+              needsSetup ? { password: fields.password } : fields,
             );
           } catch (error) {
             setBusy(false);
+            if (needsSetup) {
+              setSetupError(
+                error instanceof Error &&
+                  error.message === "already_initialized"
+                  ? "此手账已经设置过密码，请刷新登录。"
+                  : "未能设置密码，请检查密码长度或刷新重试。",
+              );
+              return;
+            }
             throw error;
           }
           const next = new URLSearchParams(location.search).get("next");
@@ -443,7 +462,13 @@ function Login({ local }: { local: boolean }) {
       >
         <Brand />
         <div className="frontispiece" aria-hidden="true" />
-        <h2>打开我的手账</h2>
+        <h2>{needsSetup ? "创建我的私人手账" : "打开我的手账"}</h2>
+        {needsSetup && (
+          <small>
+            第一次使用，请设置自己的登录密码（至少 12
+            位），建议保存到密码管理器。数据仅保存在本机。
+          </small>
+        )}
         {changed && <small role="status">登录信息已更新，请重新登录。</small>}
         {!local && (
           <input
@@ -456,16 +481,37 @@ function Login({ local }: { local: boolean }) {
           />
         )}
         <input
-          aria-label="密码"
-          autoComplete="current-password"
+          aria-label={needsSetup ? "设置密码" : "密码"}
+          autoComplete={needsSetup ? "new-password" : "current-password"}
           type="password"
           name="password"
-          placeholder={local ? "本地密码" : "密码"}
+          placeholder={
+            needsSetup ? "至少 12 位密码" : local ? "本地密码" : "密码"
+          }
+          minLength={needsSetup ? 12 : undefined}
+          maxLength={needsSetup ? 128 : undefined}
           required
         />
+        {needsSetup && (
+          <input
+            type="password"
+            aria-label="确认密码"
+            name="confirm_password"
+            autoComplete="new-password"
+            placeholder="再次输入密码"
+            required
+            minLength={12}
+            maxLength={128}
+          />
+        )}
+        {setupError && (
+          <small role="alert" className="recovery-notice">
+            {setupError}
+          </small>
+        )}
         <button className="green" disabled={busy}>
           <LockKeyhole />
-          {busy ? "正在打开…" : "登录"}
+          {busy ? "正在打开…" : needsSetup ? "设置密码并打开手账" : "登录"}
         </button>
         {!local && (
           <button
@@ -486,6 +532,7 @@ function Login({ local }: { local: boolean }) {
 export default function Journal({
   local,
   login,
+  needsSetup,
   route,
   firstDay,
   demo,
@@ -493,6 +540,7 @@ export default function Journal({
   demo: boolean;
   local: boolean;
   login: boolean;
+  needsSetup: boolean;
   route: string[];
   firstDay?: ReturnType<
     ReturnType<typeof import("../lib/journal-view").journalView>["dayView"]
@@ -713,7 +761,7 @@ export default function Journal({
   if (login)
     return (
       <>
-        <Login local={local} />
+        <Login local={local} needsSetup={needsSetup} />
         {toast}
       </>
     );

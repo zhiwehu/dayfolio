@@ -69,6 +69,7 @@ export default function Settings({
           <h2>连接智能体</h2>
           <Connection
             tokens={s.tokens}
+            local={s.local}
             agentScript={s.agentScript}
             agentContainer={s.agentContainer}
             refresh={refresh}

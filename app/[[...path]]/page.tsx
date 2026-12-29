@@ -1,7 +1,13 @@
 import { journalView } from "../../lib/journal-view";
 import { today, date } from "../../lib/model";
 import Journal from "../journal";
-import { local, cookieName, transaction, session } from "../../lib/store";
+import {
+  local,
+  localSetupAvailable,
+  cookieName,
+  transaction,
+  session,
+} from "../../lib/store";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 export const dynamic = "force-dynamic";
@@ -37,6 +43,7 @@ export default async function Page({
       demo={local && process.env.DAYFOLIO_DEMO === "1"}
       local={local}
       login={!ok}
+      needsSetup={!ok && (await localSetupAvailable())}
       route={path}
       firstDay={firstDay}
     />

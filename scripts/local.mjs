@@ -14,16 +14,21 @@ if (root === process.cwd() || root.startsWith(process.cwd() + "/"))
   throw Error("请选择仓库之外的目录");
 mkdirSync(root, { mode: 0o700, recursive: true });
 const file = join(root, "password.txt");
-try {
-  writeFileSync(file, randomBytes(20).toString("base64url"), {
-    mode: 0o600,
-    flag: "wx",
-  });
-} catch (e) {
-  if (e.code !== "EEXIST") throw e;
+// Existing/restored books without an owner credential use the previous
+// terminal-only bootstrap; a completely fresh volume uses web first setup.
+if (!existsSync(file) && existsSync(join(root, "book.json"))) {
+  try {
+    writeFileSync(file, randomBytes(20).toString("base64url"), {
+      mode: 0o600,
+      flag: "wx",
+    });
+  } catch (e) {
+    if (e.code !== "EEXIST") throw e;
+  }
 }
-const password = readFileSync(file, "utf8").trim();
-if (password.length < 12) throw Error("本地密码至少 12 位");
+const password = existsSync(file) ? readFileSync(file, "utf8").trim() : null;
+if (password !== null && password.length < 12)
+  throw Error("本地密码至少 12 位");
 const port = process.env.PORT || "3000",
   origin = "http://127.0.0.1:" + port;
 const container = process.env.DAYFOLIO_CONTAINER === "1";
@@ -36,9 +41,11 @@ if (!/^\d+$/.test(port) || Number(port) < 1024 || Number(port) > 65535)
 console.log(
   "本机访问",
   origin,
-  password.startsWith("scrypt-v1$")
-    ? "请使用自设密码登录"
-    : "\n登录密码文件 " + file,
+  password === null
+    ? "请打开网页设置首次登录密码"
+    : password.startsWith("scrypt-v1$")
+      ? "请使用自设密码登录"
+      : "\n登录密码文件 " + file,
 );
 const child = spawn(
   process.execPath,

@@ -37,11 +37,7 @@ cd dayfolio
 docker compose up --build -d
 ```
 
-打开 [http://127.0.0.1:3000](http://127.0.0.1:3000)。首次使用时，在自己的终端查看随机生成的登录密码：
-
-```sh
-docker compose exec -T dayfolio node scripts/initial-password.mjs
-```
+打开 [http://127.0.0.1:3000](http://127.0.0.1:3000)。全新安装会显示「创建我的私人手账」，在网页设置并确认自己的登录密码（至少 12 位），无需在终端获取密码。建议保存到密码管理器。以前已经创建的密码继续有效；从备份恢复的非空库如果尚未设置密码，则使用终端专属的随机初始密码（`docker compose exec -T dayfolio node scripts/initial-password.mjs`），防止通过网页重新初始化旧日记。
 
 数据保存在独立的 Docker 命名卷中，容器重启或一般停止不会丢失日记。默认只允许本机访问，并以非 root 用户运行。不要执行 `docker compose down -v`（会删除存储卷）；需要升级时使用 `git pull` 后重新运行 `docker compose up --build -d`。如果 3000 端口已被占用，运行 `DAYFOLIO_PORT=3100 docker compose up --build -d`，并访问对应端口。
 
@@ -56,7 +52,7 @@ cd dayfolio
 npm run quickstart
 ```
 
-访问 [127.0.0.1:3000](http://127.0.0.1:3000)。初始随机密码通过 `npm run initial-password` 在自己的终端查看；首次之后可用 `npm run local` 启动。数据保存在 `~/.dayfolio`，而非项目目录。
+访问 [127.0.0.1:3000](http://127.0.0.1:3000)。全新安装在网页设置自己的密码；首次之后可用 `npm run local` 启动。旧安装/恢复库需要终端随机密码时才使用 `npm run initial-password`。数据保存在 `~/.dayfolio`，而非项目目录。
 
 </details>
 
@@ -68,7 +64,8 @@ Dayfolio 把记录规则放在 [SKILL.md](skills/dayfolio/SKILL.md) 里。助手
 
 | 你的助手能做什么 | 接入方式 |
 | --- | --- |
-| 启动本地 MCP stdio 工具 | 用 Node.js 启动 [MCP 服务](scripts/agent.mjs)。连接时服务会下发记录规则。 |
+| 同机 HTTP API（本地优先） | Docker / Node 本地版均可直接使用本机回环地址，无需云服务。 |
+| 启动本地 MCP stdio 工具 | Docker 内或本机 Node 启动 [MCP 服务](scripts/agent.mjs)，连接时下发记录规则。 |
 | 通过后端安全调用 HTTP API | 让 Bot 读取本站的 `/skill.md` 和 `/openapi.yaml`，用独立授权调用 API。适合远程助手和自建 Bot。 |
 | 安装 Agent Skills | 安装 [skills/dayfolio](skills/dayfolio)，再配置上面任一种写入方式。 |
 | 只能对话或浏览网页 | 可以了解规则。要实际保存日记，还需要支持工具调用的客户端或 Bot 后端。 |
@@ -85,7 +82,7 @@ Docker 本地版支持已有客户端通过 HTTP 访问本机端口；如果使�
 
 > 请按 Dayfolio 规则自动记录我在这里说过的、已经发生的事，对照目标，收尾时写一段复盘。
 
-Dayfolio 只接收助手主动提交的内容，无法自行读取聊天。跨会话记忆和定时复盘需要助手端支持。你可以在设置里随时撤销授权，已有日记会保留。
+Dayfolio 只接收助手主动提交的内容，无法自行读取聊天。跨会话记忆和定时复盘需要助手端支持。你可以在设置里随时撤销授权，已有日记会保留。被撤销或到期的助手下一次 API/MCP 请求会收到明确失效反馈并停止同步；设置中可查看失效授权、复制不含密钥的撤销通知给对应助手。Dayfolio 不假装能主动推送给任意离线聊天助手。
 
 ## 数据存在哪里？
 

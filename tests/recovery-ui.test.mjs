@@ -41,6 +41,12 @@ test("cloud login recovery UI validates and never persists credentials", async (
     await wait(150);
   }
   assert(ready);
+  const setup = await fetch(origin + "/api/v1/setup", {
+    method: "POST",
+    headers: { origin, "Content-Type": "application/json" },
+    body: JSON.stringify({ password: randomUUID() }),
+  });
+  assert.equal(setup.status, 404);
   // Actual endpoint rejects cross-origin and bearer callers, no provider/network.
   const post = (headers, body) =>
     fetch(origin + "/api/v1/password-recovery/request", {

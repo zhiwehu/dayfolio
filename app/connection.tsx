@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { Plus } from "lucide-react";
+import { Bell, CheckCircle2, Computer, Globe, Plus } from "lucide-react";
 import { api } from "./journal";
 
 type Grant = {
@@ -8,6 +8,7 @@ type Grant = {
   name: string;
   expires: number;
   revoked: boolean;
+  revoked_at?: number;
   scopes: string[];
   last_used_at?: number;
 };
@@ -74,27 +75,47 @@ function Prompt({ text, label }: { text: string; label: string }) {
 }
 export default function Connection({
   tokens,
+  local,
   agentScript,
   agentContainer,
   refresh,
 }: {
   tokens: Grant[];
+  local: boolean;
   agentScript?: string;
   agentContainer?: boolean;
   refresh: () => Promise<void>;
 }) {
-  const skill = location.origin + "/skill.md";
-  const setupPrompt = `请按 Dayfolio 接入指南 ${skill} 帮我配置连接。服务地址 ${location.origin}。请提供安全的凭据设置方式，不在聊天中索取或回显密钥；配置后只检查连接，不读写日记，确认连接成功后再询问我是否启用自动记录。`;
+  const service = location.origin;
+  const skill = service + "/skill.md";
+  const connectionMode = local
+    ? agentContainer
+      ? "本机 Docker 版"
+      : "本机 Node 版"
+    : "远程 HTTPS 版";
+  const transport = local
+    ? agentContainer
+      ? "优先使用同机 HTTP API；支持 stdio MCP 时可在 Dayfolio 容器内运行 MCP，无需宿主机安装 Node。"
+      : "优先使用同机 HTTP API 或项目的本地 stdio MCP。"
+    : "优先使用已授权的 HTTPS HTTP API；MCP 客户端也可连接此 HTTPS 地址。不要配置为 localhost。";
+  const setupPrompt = `请按 Dayfolio 接入指南 ${skill} 帮我配置连接。我使用${connectionMode}，服务根地址 ${service}（API 根地址 ${service}/api/v1）。${transport}${local ? "本机回环地址仅在运行 Dayfolio 的电脑上可访问；如果你在远程云端且没有授权的本机桥接，请明确说明无法连接，不要要求开放端口。" : ""}请提供安全的凭据设置方式，不在聊天中索取或回显密钥；配置后只检查连接，不读写日记，确认成功后再询问我是否启用自动记录。授权撤销或到期（HTTP 401）时停止同步及重试并通知我。`;
   const routine = `请按 Dayfolio 规则（MCP 自带，HTTP 见 ${skill}）自动记录本对话中我已做的事，对照目标，收尾时写复盘。`;
   const [issued, setIssued] = useState<{ id: string; token: string }>(),
     [busy, setBusy] = useState(false),
     [name, setName] = useState(""),
-    [notice, setNotice] = useState("");
+    [notice, setNotice] = useState(""),
+    [justRevoked, setJustRevoked] = useState<Grant>();
   const active = tokens.filter((t) => !t.revoked && t.expires > Date.now());
   const [creating, setCreating] = useState(false),
     [showSecret, setShowSecret] = useState(false);
   const visibleGrants = active.filter((t) => t.id !== issued?.id);
   const duplicate = active.some((t) => t.name.trim() === name.trim());
+  const inactive = tokens
+    .filter((t) => t.revoked || t.expires <= Date.now())
+    .slice()
+    .reverse();
+  const revokePrompt = (t: Grant) =>
+    `Dayfolio 通知：我已${t.revoked ? "撤销" : "停止使用已到期的"} ${t.name} 的授权（编号 ${t.id.slice(0, 8)}，站点 ${service}）。如果你的当前连接匹配这个编号，请立即停止自动记录、复盘、媒体上传和重试，移除该旧连接的凭据配置，并告知我尚未同步的内容；不要换用其他密钥补写。只有我明确重新授权并验证新连接后才恢复。此通知不包含密钥，也不影响其他有效授权。`;
   async function authorize(label: string) {
     if (busy || issued) return;
     setBusy(true);
@@ -132,25 +153,70 @@ export default function Connection({
           t.name +
           "（" +
           t.id.slice(0, 8) +
-          "）？使用该授权的助手将停止同步，已有日记会保留。",
+          "）？旧密钥立即失效，已有日记会保留。助手下次请求会收到授权失效反馈；也可复制通知主动告知助手。",
       )
     )
       return;
     setBusy(true);
     try {
-      await api("tokens/" + t.id, {}, "DELETE");
+      const result = await api("tokens/" + t.id, {}, "DELETE");
       if (issued?.id === t.id) setIssued(undefined);
+      setJustRevoked({
+        ...t,
+        revoked: true,
+        revoked_at: result.revoked_at ?? Date.now(),
+      });
       setNotice("已撤销该授权");
       await refresh();
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "撤销失败，请重试");
     } finally {
       setBusy(false);
     }
   }
   return (
     <div className="agent-connect">
+      <div className="connection-mode">
+        <span className="connection-mode-icon">
+          {local ? (
+            <Computer aria-hidden="true" />
+          ) : (
+            <Globe aria-hidden="true" />
+          )}
+        </span>
+        <div>
+          <strong>{connectionMode}</strong>
+          <small>
+            {local
+              ? "零云服务 · 数据保存在这台电脑"
+              : "私有 HTTPS · 手机与远程助手可访问"}
+          </small>
+        </div>
+      </div>
       <p className="connection-intro">
-        连接一次，助手就可以在对话中帮你记录生活。授权有效期内无需重复连接。
+        连接一次，助手就可以在对话中帮你记录生活。{transport}
       </p>
+      {local && (
+        <small className="connection-local-note">
+          远程云端助手无法直接访问本机回环地址。如需跨设备使用，请配置受信任的私有
+          HTTPS 服务或已授权的本机桥接，不要直接开放本地端口。
+        </small>
+      )}
+      {justRevoked && (
+        <section className="revoked-notice" aria-label="撤销授权通知">
+          <strong>
+            <CheckCircle2 aria-hidden="true" /> {justRevoked.name} 的授权已撤销
+          </strong>
+          <small>
+            旧授权的后续请求会立即被拒绝。Dayfolio
+            无法主动给未连接的聊天助手发消息，可复制以下无密钥通知给它。
+          </small>
+          <CopyButton text={revokePrompt(justRevoked)} label="复制撤销通知" />
+          <button type="button" onClick={() => setJustRevoked(undefined)}>
+            关闭提示
+          </button>
+        </section>
+      )}
       {visibleGrants.length > 0 && (
         <div className="grant-list">
           <strong>已授权智能体 · {visibleGrants.length}</strong>
@@ -302,7 +368,40 @@ export default function Connection({
           <Plus aria-hidden="true" /> 连接新智能体
         </button>
       )}
-      {notice && <small aria-live="polite">{notice}</small>}
+      {notice && !justRevoked && <small aria-live="polite">{notice}</small>}
+      {inactive.length > 0 && (
+        <details className="grant-history">
+          <summary>
+            <Bell aria-hidden="true" /> 已失效授权 · {inactive.length}
+          </summary>
+          <p>
+            已撤销或到期的助手会在下次调用时收到明确失效反馈；此处可复制通知主动告知，无需重新生成密钥。
+          </p>
+          {inactive.map((t) => (
+            <div className="inactive-grant" key={t.id}>
+              <div className="grant-title">
+                <strong>{t.name}</strong>
+                <span className="grant-status ended">
+                  {t.revoked ? "已撤销" : "已到期"}
+                </span>
+              </div>
+              <small>
+                {t.id.slice(0, 8)} ·{" "}
+                {t.revoked
+                  ? t.revoked_at
+                    ? new Date(t.revoked_at).toLocaleString("zh-CN", {
+                        timeZone: "Asia/Shanghai",
+                      })
+                    : "撤销时间未记录"
+                  : new Date(t.expires).toLocaleDateString("zh-CN", {
+                      timeZone: "Asia/Shanghai",
+                    })}
+              </small>
+              <CopyButton text={revokePrompt(t)} label="复制失效通知" />
+            </div>
+          ))}
+        </details>
+      )}
       <details className="connection-advanced">
         <summary>高级设置与接入说明</summary>
         <div className="connection-advanced-body">
@@ -314,7 +413,12 @@ export default function Connection({
           <Prompt text={setupPrompt} label="复制首次接入指令" />
           <details>
             <summary>本地 MCP / HTTP API 配置</summary>
-            {agentScript && (
+            <p>
+              <strong>HTTP API（优先）</strong>：<code>{service}/api/v1</code>
+              。客户端应在安全凭据配置中保存站点根地址及 Bearer
+              专用密钥；首次仅验证 GET /connection，不写日记。
+            </p>
+            {local && (
               <p>
                 本机地址仅限同一台电脑。远程助手需要经授权的本机桥接或私有 HTTPS
                 服务。
@@ -322,8 +426,8 @@ export default function Connection({
             )}
             {agentContainer ? (
               <p>
-                Docker 用户可使用本机 HTTP API，无需额外安装 Node。支持 MCP
-                的客户端也可启动{" "}
+                <strong>可选 MCP（Docker）</strong>：支持 stdio MCP
+                的本地客户端可启动{" "}
                 <code>
                   docker compose -f &lt;项目路径&gt;/compose.yaml exec -T -e
                   DAYFOLIO_URL -e DAYFOLIO_TOKEN dayfolio node
@@ -333,7 +437,9 @@ export default function Connection({
               </p>
             ) : (
               <p>
-                添加本地 stdio MCP，命令 <code>node</code>，参数{" "}
+                <strong>可选 MCP（Node）</strong>：仅在运行 MCP
+                的电脑上安装了项目及依赖时，添加 stdio MCP，命令{" "}
+                <code>node</code>，参数{" "}
                 {agentScript ? (
                   <code>{agentScript}</code>
                 ) : (
@@ -347,12 +453,10 @@ export default function Connection({
               ，DAYFOLIO_TOKEN
               保存到客户端密钥管理器。重新加载工具，再检查连接。
             </p>
-            <p>
-              HTTP 根地址 <code>{location.origin}/api/v1</code>
-              ，使用已授权密钥。
-            </p>
             <small>
-              轮换密钥时，先验证新授权，再撤销旧授权；新授权不能修正旧授权写入的记录。
+              轮换密钥时，先验证新授权，再撤销旧授权；新授权不能修正旧授权写入的记录。收到
+              401 grant_revoked / grant_expired
+              时停止同步，切勿自动重试或改用其他授权。
             </small>
           </details>
           <details className="routine">
