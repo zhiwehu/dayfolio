@@ -60,93 +60,112 @@ export default function Account({
         <p>等待验证新邮箱 {target}。点击「修改邮箱」继续。</p>
       )}
       {checking && (
-        <div>
-          <p>
+        <div className="email-verification">
+          <p className="verification-intro">
             请分别输入原邮箱和新邮箱收到的验证码。两边确认后才会更换登录邮箱。
           </p>
-          {(["current", "new"] as const).map((side) => {
-            const label = side === "current" ? "原邮箱" : "新邮箱";
-            const address = side === "current" ? email : target;
-            if (verified === side)
+          <div className="verification-steps">
+            {(["current", "new"] as const).map((side) => {
+              const label = side === "current" ? "原邮箱" : "新邮箱";
+              const address = side === "current" ? email : target;
+              if (verified === side)
+                return (
+                  <div className="verified-email" key={side}>
+                    <span className="verification-badge">✓</span>
+                    <span>
+                      <strong>{label}已验证</strong>
+                      <small>{address}</small>
+                    </span>
+                  </div>
+                );
               return (
-                <p key={side}>
-                  {label}已验证 · {address}
-                </p>
+                <form
+                  key={side + target}
+                  className="verify-email"
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    if (busy) return;
+                    const form = e.currentTarget;
+                    const code = new FormData(form).get("code");
+                    form.reset();
+                    setNotice("");
+                    setBusy(true);
+                    try {
+                      const r = await fetch("/api/v1/account/verify-email", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ side, code, target }),
+                      });
+                      const out = await r.json();
+                      if (r.status === 401) {
+                        location.replace("/login");
+                        return;
+                      }
+                      if (!r.ok) {
+                        setNotice(
+                          r.status === 429
+                            ? "验证过于频繁，请稍后再试。"
+                            : r.status === 409
+                              ? "邮箱变更请求已更新，请刷新页面。"
+                              : out.error?.code === "invalid_email_code"
+                                ? label +
+                                  "验证码错误、已使用或已过期，请核对最新邮件。"
+                                : "验证未完成，请稍后重试。",
+                        );
+                        return;
+                      }
+                      if (out.pending) {
+                        markVerified(side);
+                        setNotice("请继续验证另一个邮箱。");
+                        return;
+                      }
+                      sessionStorage.removeItem("trend");
+                      location.replace("/login?changed=email");
+                    } catch {
+                      setNotice("未收到验证结果，请刷新确认。");
+                    } finally {
+                      setBusy(false);
+                    }
+                  }}
+                >
+                  <label
+                    className="verification-label"
+                    htmlFor={"email-code-" + side}
+                  >
+                    <span className="verification-badge" aria-hidden="true">
+                      {side === "current" ? "1" : "2"}
+                    </span>
+                    <span>
+                      <strong>{label}验证码</strong>
+                      <small>{address}</small>
+                    </span>
+                  </label>
+                  <div className="verification-controls">
+                    <input
+                      id={"email-code-" + side}
+                      type="text"
+                      name="code"
+                      required
+                      autoComplete="one-time-code"
+                      inputMode="numeric"
+                      pattern="[0-9]{6,10}"
+                      maxLength={10}
+                      placeholder="输入验证码"
+                      disabled={busy}
+                    />
+                    <button disabled={busy} className="green">
+                      验证{label}
+                    </button>
+                  </div>
+                </form>
               );
-            return (
-              <form
-                key={side + target}
-                className="verify-email"
-                onSubmit={async (e) => {
-                  e.preventDefault();
-                  if (busy) return;
-                  const form = e.currentTarget;
-                  const code = new FormData(form).get("code");
-                  form.reset();
-                  setNotice("");
-                  setBusy(true);
-                  try {
-                    const r = await fetch("/api/v1/account/verify-email", {
-                      method: "POST",
-                      headers: { "Content-Type": "application/json" },
-                      body: JSON.stringify({ side, code, target }),
-                    });
-                    const out = await r.json();
-                    if (r.status === 401) {
-                      location.replace("/login");
-                      return;
-                    }
-                    if (!r.ok) {
-                      setNotice(
-                        r.status === 429
-                          ? "验证过于频繁，请稍后再试。"
-                          : r.status === 409
-                            ? "邮箱变更请求已更新，请刷新页面。"
-                            : out.error?.code === "invalid_email_code"
-                              ? label +
-                                "验证码错误、已使用或已过期，请核对最新邮件。"
-                              : "验证未完成，请稍后重试。",
-                      );
-                      return;
-                    }
-                    if (out.pending) {
-                      markVerified(side);
-                      setNotice("请继续验证另一个邮箱。");
-                      return;
-                    }
-                    sessionStorage.removeItem("trend");
-                    location.replace("/login?changed=email");
-                  } catch {
-                    setNotice("未收到验证结果，请刷新确认。");
-                  } finally {
-                    setBusy(false);
-                  }
-                }}
-              >
-                <label>
-                  {label}验证码 · {address}
-                  <input
-                    type="text"
-                    name="code"
-                    required
-                    autoComplete="one-time-code"
-                    inputMode="numeric"
-                    pattern="[0-9]{6,10}"
-                    maxLength={10}
-                    placeholder="输入邮件中的数字"
-                    disabled={busy}
-                  />
-                </label>
-                <button disabled={busy} className="green">
-                  验证{label}
-                </button>
-              </form>
-            );
-          })}
-          <small>
+            })}
+          </div>
+          <small className="verification-help">
             如果邮件中只有确认链接，请按邮件提示在两个邮箱分别确认。
           </small>
           <button
+            className="verification-resend"
             type="button"
             disabled={busy}
             onClick={() => {

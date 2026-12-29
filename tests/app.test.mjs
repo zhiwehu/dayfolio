@@ -656,6 +656,40 @@ test("isolated local production server", async (t) => {
           .getByLabel("新邮箱", { exact: true })
           .fill("new@example.org");
         await security.getByRole("button", { name: "发送验证邮件" }).click();
+        await security.locator(".verification-steps").waitFor();
+        for (const width of [320, 390, 430, 1440]) {
+          await security.setViewportSize({ width, height: 844 });
+          const boxes = await security
+            .locator(".verify-email")
+            .evaluateAll((forms) =>
+              forms.map((form) => {
+                const panel = form.getBoundingClientRect();
+                const input = form
+                  .querySelector("input")
+                  .getBoundingClientRect();
+                const button = form
+                  .querySelector("button")
+                  .getBoundingClientRect();
+                return {
+                  compact: panel.height < 180,
+                  aligned: Math.abs(input.top - button.top) < 2,
+                  fits:
+                    input.left >= panel.left &&
+                    button.right <= panel.right &&
+                    panel.right <= document.documentElement.clientWidth,
+                };
+              }),
+            );
+          assert.deepEqual(
+            boxes,
+            [
+              { compact: true, aligned: true, fits: true },
+              { compact: true, aligned: true, fits: true },
+            ],
+            "email verification layout at " + width,
+          );
+        }
+        await security.setViewportSize({ width: 320, height: 844 });
         await security.getByLabel(/原邮箱验证码/).fill("11111111");
         await security.getByRole("button", { name: "验证原邮箱" }).click();
         await security.getByText(/原邮箱验证码错误/).waitFor();

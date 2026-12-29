@@ -1314,26 +1314,111 @@ dialog {
     }
   }
 }
-.account .verify-email {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: end;
-  gap: 12px;
-  margin: 16px 0;
-}
-.verify-email label {
-  flex: 1 1 220px;
+.email-verification {
+  display: grid;
+  gap: 14px;
   min-width: 0;
 }
-.verify-email input {
+.verification-intro {
+  margin: 0;
+}
+.verification-steps {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr));
+  gap: 12px;
+}
+.account .verify-email,
+.verified-email {
+  margin: 0;
+  padding: 12px;
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: #f7f9f4;
+}
+.account .verify-email {
+  display: grid;
+  gap: 10px;
+}
+.verification-label,
+.verified-email {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.verification-label > span:last-child,
+.verified-email > span:last-child {
+  min-width: 0;
+}
+.verification-label strong,
+.verified-email strong {
   display: block;
-  max-width: 360px;
-  margin-top: 8px;
+  font-size: 15px;
+}
+.verification-label small,
+.verified-email small {
+  display: block;
+  color: var(--dim);
+  overflow-wrap: anywhere;
+}
+.verification-badge {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 29px;
+  height: 29px;
+  border-radius: 50%;
+  background: #e3f1df;
+  color: var(--green);
+  font-weight: 650;
+}
+.verification-controls {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: stretch;
+}
+.verification-controls input {
+  min-width: 0;
+  margin: 0;
+  padding-inline: 10px;
+  font-size: 16px;
   font-variant-numeric: tabular-nums;
 }
-.account .verify-email + small {
+.verification-controls button {
+  min-height: 46px;
+  padding-inline: 12px;
+  white-space: nowrap;
+  justify-content: center;
+}
+.verification-help {
   display: block;
-  margin: 16px 0;
+  color: var(--dim);
+}
+.verification-resend {
+  justify-self: start;
+  min-height: 44px;
+  color: var(--green);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+@media (max-width: 760px) {
+  .account > .between {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+  .account > .between > .row {
+    gap: 8px;
+  }
+  .account > .between > .row button {
+    flex: 1;
+    justify-content: center;
+  }
+  .verification-controls button {
+    font-size: 14px;
+    padding-inline: 10px;
+  }
 }
 
 /* Native date controls can have an intrinsic minimum width on mobile WebKit. */
