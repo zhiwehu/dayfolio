@@ -20,7 +20,7 @@ npm run local
 
 ## 记录与连接
 
-头像 → 设置可管理长期和阶段目标、智能体连接和角色授权。支持体重、饮水、睡眠、阅读、步行、冥想。启动本机 MCP 工具使用 node scripts/agent.mjs，由 MCP 客户端提供密钥。详见 [智能体操作规范](docs/agent.md) 和 [OpenAPI](docs/openapi.yaml)。API 的日期基准为 Asia/Shanghai。角色授权与图片上传分别确认。HEIC 依赖部署机器的 libvips 解码能力，解码失败保留本地原件，不伪装成 JPEG。目标用于自我记录，不做临床评分。
+头像 → 设置可管理长期和阶段目标、智能体连接和角色授权。支持体重、饮水、睡眠、有氧运动、力量训练、冥想。启动本机 MCP 工具使用 node scripts/agent.mjs，由 MCP 客户端提供密钥。详见 [智能体操作规范](docs/agent.md) 和 [OpenAPI](docs/openapi.yaml)。API 的日期基准为 Asia/Shanghai。角色授权与图片上传分别确认。HEIC 依赖部署机器的 libvips 解码能力，解码失败保留本地原件，不伪装成 JPEG。目标用于自我记录，不做临床评分。
 
 ## 备份及恢复
 

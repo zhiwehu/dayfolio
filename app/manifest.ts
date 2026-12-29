@@ -4,8 +4,8 @@ export default function manifest() {
     short_name: "Dayfolio",
     start_url: "/journal",
     display: "standalone",
-    background_color: "#f7f6f1",
-    theme_color: "#38634e",
-    icons: [{ src: "/icon.svg", sizes: "any", type: "image/svg+xml" }],
+    background_color: "#fffcf4",
+    theme_color: "#fffcf4",
+    icons: [{ src: "/dayfolio.png", sizes: "256x256", type: "image/png" }],
   };
 }

@@ -76,6 +76,8 @@ const payload = z.strictObject({
   morning: z.boolean().optional(),
   duration_s: z.number().int().positive().optional(),
   action: z.string().optional(),
+  training_type: z.enum(["aerobic", "strength", "other"]).optional(),
+  session_id: z.string().optional(),
   distance_m: z.number().optional(),
   reps: z.number().optional(),
   sets: z.number().optional(),
@@ -139,8 +141,14 @@ register(
   },
 );
 register(
+  "check_connection",
+  "只验证当前 Dayfolio 授权，返回授权编号、权限和到期时间。不读取或写入日记，不返回密钥。",
+  {},
+  () => request("connection"),
+);
+register(
   "check_day",
-  "读回授权日期的汇总、事件 ID 和版本。",
+  "读回授权日期的汇总、事件 ID 和版本。绘制漫画前读取 comic_brief，主人公为成年男性。",
   { journal_date: date },
   (a) => request("days/" + a.journal_date + "/summary"),
 );
@@ -257,11 +265,11 @@ register(
 );
 register(
   "register_comic",
-  "用已批准角色和已核实事件登记外部创作的漫画。",
+  "用已核实事件登记以成年男性为主人公的漫画。仅通用插画可传空角色，肖像必须使用已批准版本。",
   {
     journal_date: date,
     media_id: id,
-    character_version: id,
+    character_version: id.nullable(),
     source_revision: z.number().int(),
     generation_source: z.string(),
     style: z.string(),
@@ -278,5 +286,12 @@ register(
   },
   ({ journal_date, ...body }) =>
     request("days/" + journal_date + "/comics", body),
+);
+register(
+  "comic_pending",
+  "生成失败时保留旧版并标记待更新。",
+  { journal_date: date, source_revision: z.number().int() },
+  ({ journal_date, ...body }) =>
+    request("days/" + journal_date + "/comic-pending", body),
 );
 await server.connect(new StdioServerTransport());

@@ -5,7 +5,7 @@ import {
   Droplets,
   Moon,
   Footprints,
-  BookOpen,
+  Dumbbell,
   Flower2,
   Check,
   ArrowUpRight,
@@ -16,8 +16,8 @@ const kinds = {
   weight: ["体重", "kg", 1, Scale],
   water: ["饮水", "mL", 1, Droplets],
   sleep: ["睡眠", "小时", 3600, Moon],
-  walking: ["步行", "分钟", 60, Footprints],
-  reading: ["阅读", "分钟", 60, BookOpen],
+  aerobic: ["有氧运动", "分钟/日", 60, Footprints],
+  strength: ["力量训练", "次/日", 1, Dumbbell],
   meditation: ["冥想", "分钟", 60, Flower2],
 } as const;
 type Category = keyof typeof kinds;
@@ -121,8 +121,12 @@ export default function Goals({
             aria-label={title + "目标值"}
             required
             type="number"
-            min={factor === 60 || kind === "water" ? 1 : 0.1}
-            step={factor === 60 || kind === "water" ? 1 : 0.1}
+            min={
+              factor === 60 || kind === "water" || kind === "strength" ? 1 : 0.1
+            }
+            step={
+              factor === 60 || kind === "water" || kind === "strength" ? 1 : 0.1
+            }
             value={value}
             placeholder={
               active(kind)
@@ -136,6 +140,8 @@ export default function Goals({
           />
           {unit}
         </label>
+        {kind === "strength" && <small>同一场训练中的多个动作合计一次。</small>}
+        {kind === "aerobic" && <small>累计步行、跑步、骑行等有氧时长。</small>}
         <div className="durations">
           {[0, 7, 30, 90, -1].map((n) => (
             <button
@@ -193,6 +199,12 @@ export default function Goals({
                 " 天（含首尾）。到期恢复之前仍有效的目标。"
               : "从 " + start + " 起持续生效，直到设置新目标。"
             : "请填写有效日期和天数"}
+        </small>
+        <small>
+          {kind === "meditation"
+            ? "冥想目标仅在趋势中对照。"
+            : "生效期内有对应记录时，身体笔记会显示目标，趋势图会标出目标线。"}
+          设置目标不会新增记录或改写回信。
         </small>
         <button className="green" disabled={busy || !valid || !value}>
           <Check />

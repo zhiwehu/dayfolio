@@ -15,6 +15,24 @@ paths:
       security: []
       responses:
         '200': {description: status and api_version}
+  /connection:
+    get:
+      operationId: checkConnection
+      security: [{bearer: []}]
+      description: Verify the current agent grant without reading or writing journal entries.
+      responses:
+        '200':
+          description: Current grant metadata
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [grant_id, scopes, expires]
+                properties:
+                  grant_id: {type: string, format: uuid}
+                  scopes: {type: array, items: {type: string}}
+                  expires: {type: integer, description: UTC epoch milliseconds}
+        default: {$ref: '#/components/responses/Error'}
   /events:
     post:
       operationId: createEvents
@@ -155,7 +173,7 @@ paths:
       operationId: readSummary
       description: journal:read-summary. Only explicitly approved dates or dates with this token's events.
       responses:
-        '200': {description: journal_date, source_revision, metrics and own event IDs with revisions}
+        '200': {description: journal_date, source_revision, comic_brief (illustration guidance only, never portrait consent), metrics (aerobic seconds / aerobic_distance_m meters / strength sessions) and own event IDs with revisions}
         default: {$ref: '#/components/responses/Error'}
   /days/{date}:
     parameters: [{$ref: '#/components/parameters/date'}]
@@ -186,11 +204,28 @@ paths:
       responses:
         '200': {description: Saved review}
         default: {$ref: '#/components/responses/Error'}
+  /days/{date}/comic-pending:
+    parameters: [{$ref: '#/components/parameters/date'}]
+    post:
+      operationId: markComicPending
+      description: journal:write. Keep previous artwork after generation failure.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [source_revision]
+              properties:
+                source_revision: {type: integer, minimum: 0}
+      responses:
+        '200': {description: Pending until successful registration}
+        default: {$ref: '#/components/responses/Error'}
   /days/{date}/comics:
     parameters: [{$ref: '#/components/parameters/date'}]
     post:
       operationId: registerComic
-      description: journal:write, verified comic, approved character and existing events.
+      description: journal:write, verified comic, existing events and approved character. Null version requires 通用插画 for fictional subjects or owner-only 存档插画.
       requestBody:
         required: true
         content:
@@ -200,7 +235,7 @@ paths:
               required: [media_id, character_version, source_revision, generation_source, style, panels]
               properties:
                 media_id: {type: string, format: uuid}
-                character_version: {type: string, format: uuid}
+                character_version: {type: [string, 'null'], format: uuid}
                 source_revision: {type: integer}
                 generation_source: {type: string}
                 style: {type: string}
@@ -222,7 +257,7 @@ paths:
     post:
       operationId: setGoal
       security: [{session: []}]
-      description: Inclusive effective dates. Omit until for ongoing goals. Water in mL, weight in kg, durations in seconds.
+      description: Inclusive effective dates. Omit until for ongoing goals. Water in mL, weight in kg, daily aerobic/sleep/meditation in seconds, strength in whole sessions per day. Legacy walking and reading goals remain archived.
       requestBody:
         required: true
         content:
@@ -230,8 +265,10 @@ paths:
             schema:
               type: object
               required: [kind, date, value]
+              if: {properties: {kind: {const: strength}}}
+              then: {properties: {value: {type: integer, minimum: 1}}}
               properties:
-                kind: {enum: [weight, water, sleep, walking, reading, meditation]}
+                kind: {enum: [weight, water, sleep, aerobic, strength, meditation]}
                 date: {type: string, format: date}
                 until: {type: string, format: date}
                 value: {type: number, exclusiveMinimum: 0}
@@ -262,7 +299,7 @@ paths:
       security: [{session: []}]
       parameters: [{$ref: '#/components/parameters/from'}, {$ref: '#/components/parameters/to'}]
       responses:
-        '200': {description: Inclusive rows, coverage, units and reviews}
+        '200': {description: Inclusive rows with aerobic seconds / aerobic_distance_m meters / strength sessions, coverage and reviews}
         default: {$ref: '#/components/responses/Error'}
   /export:
     get:
@@ -333,7 +370,7 @@ components:
         external_event_id: {type: string}
         kind: {enum: [sleep, weight, water, meal, exercise, reading, meditation, mood, note, life]}
         occurred_at: {type: [string, 'null'], format: date-time}
-        received_at: {type: string, format: date-time}
+        received_at: {type: string, format: date-time, description: Original message receipt time only}
         raw_text: {type: string, minLength: 1, maxLength: 8000}
         precision: {enum: [reported, measured, estimated]}
         payload:
@@ -345,6 +382,8 @@ components:
             kg: {type: number, exclusiveMinimum: 0}
             morning: {type: boolean}
             action: {type: string}
+            training_type: {enum: [aerobic, strength, other]}
+            session_id: {type: string, minLength: 1, maxLength: 200}
             distance_m: {type: number, exclusiveMinimum: 0}
             sets: {type: integer, minimum: 1}
             reps: {type: integer, minimum: 1}

@@ -25,3 +25,10 @@ data/
 backups/
 private/
 !supabase/tests.sql
+/docs/04-owner-experience-and-agent-ingest.md
+/docs/05-owner-simplification-and-comic.md
+/previews/
+/tests/fixtures/
+!public/cat.webp
+!public/seaside.webp
+!public/dayfolio.png

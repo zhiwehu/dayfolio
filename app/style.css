@@ -141,9 +141,6 @@ header {
   color: #31513f;
   gap: 11px;
 }
-.brand img {
-  width: 38px;
-}
 .green,
 .green:hover {
   background: var(--green);
@@ -310,49 +307,12 @@ dialog {
 .health > .between {
   margin-bottom: 4px;
 }
-.health details + details {
-  border-top: 1px solid #efefe8;
-}
 summary {
   min-height: 44px;
   list-style: none;
 }
 summary::-webkit-details-marker {
   display: none;
-}
-.health summary {
-  font-size: 15px;
-  color: #364b40;
-  gap: 10px;
-  min-height: 64px;
-}
-.health summary > span:first-of-type {
-  min-width: 32px;
-}
-.health strong {
-  font-size: 16px;
-  margin-right: auto;
-  font-weight: 550;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.health summary > svg {
-  width: 14px;
-  color: #849487;
-}
-.health summary small {
-  font-size: 13px;
-  font-weight: 400;
-  white-space: nowrap;
-}
-.health summary > small {
-  max-width: 95px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.health details[open] summary > svg {
-  transform: rotate(180deg);
 }
 i {
   justify-content: center;
@@ -380,47 +340,6 @@ i {
 .reading {
   color: #986a46;
   background: #f5ecdf;
-}
-.stages,
-progress {
-  display: flex;
-  height: 7px;
-  width: 72px;
-  border: 0;
-  overflow: hidden;
-  border-radius: 6px;
-  background: #d9eaf3;
-  accent-color: #73a9c9;
-}
-progress::-webkit-progress-bar {
-  background: #e4eef2;
-}
-progress::-webkit-progress-value {
-  background: #75a9c9;
-  border-radius: 6px;
-}
-.stages {
-  height: 17px;
-  align-items: center;
-  background: none;
-  gap: 1px;
-}
-.stages b {
-  height: 10px;
-  background: #b3acd7;
-  border-radius: 2px;
-}
-.stages .deep {
-  height: 17px;
-  background: #8276b1;
-}
-.stages .rem {
-  height: 13px;
-  background: #91b5d5;
-}
-.stages .awake {
-  height: 6px;
-  background: #edbd76;
 }
 .detail {
   padding: 6px 3px 12px;
@@ -455,22 +374,6 @@ progress::-webkit-progress-value {
 .review {
   grid-column: 1/-1;
   gap: 6px;
-}
-.photos {
-  display: grid;
-  gap: 10px;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-}
-.photos button {
-  flex-direction: column;
-  padding: 0;
-  gap: 4px;
-}
-.photos img {
-  width: 100%;
-  aspect-ratio: 1.38;
-  object-fit: cover;
-  border-radius: 10px;
 }
 .waiting,
 .login {
@@ -622,12 +525,6 @@ input[type="checkbox"] {
   .paper {
     padding: 12px 14px;
   }
-  .health summary {
-    gap: 7px;
-  }
-  .photos {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
   .comic {
     padding-bottom: 0;
   }
@@ -653,9 +550,6 @@ input[type="checkbox"] {
   .brand {
     font-size: 24px;
     gap: 7px;
-  }
-  .brand img {
-    width: 32px;
   }
   .bar > .row {
     gap: 6px;
@@ -737,16 +631,6 @@ input[type="checkbox"] {
     font-size: 19px;
     gap: 7px;
   }
-  .health summary {
-    min-height: 57px;
-  }
-  .photos {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 7px;
-  }
-  .photos small {
-    font-size: 12px;
-  }
   .art {
     border-radius: 7px;
   }
@@ -791,17 +675,8 @@ input[type="checkbox"] {
   h1 {
     font-size: 25px;
   }
-  .health summary > small {
-    max-width: 72px;
-  }
-  .health summary {
-    gap: 5px;
-  }
   .comic .tag {
     padding: 2px 5px;
-  }
-  .photos {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 .demo {
@@ -848,10 +723,6 @@ header {
   letter-spacing: -1.9px;
   color: var(--ink);
   font-style: italic;
-}
-.brand img {
-  transform: rotate(-7deg);
-  width: 34px;
 }
 nav button.active:after {
   height: 5px;
@@ -979,20 +850,6 @@ main.wrap > .mast {
   letter-spacing: 0.1em;
   margin: 14px 0 0 5px;
 }
-.dateprint .seal {
-  width: 80px;
-  stroke: var(--red);
-  stroke-width: 1.6;
-  transform: rotate(13deg);
-  fill: none;
-  margin-left: auto;
-}
-.seal text {
-  stroke: none;
-  font: 8px Georgia;
-  letter-spacing: 1px;
-  fill: var(--red);
-}
 .opening h1 {
   font:
     700 clamp(32px, 3vw, 45px)/1.32 "Songti SC",
@@ -1056,39 +913,6 @@ main.wrap > .mast {
     0 0 0 1px #46310c10;
   position: relative;
 }
-.print:before,
-.photos button:before {
-  content: "";
-  background: repeating-linear-gradient(
-    90deg,
-    #d6b879aa 0 5px,
-    #d6b8798a 5px 8px
-  );
-  position: absolute;
-  width: 22%;
-  height: 34px;
-  left: 39%;
-  top: -14px;
-  transform: rotate(-5deg);
-  z-index: 1;
-  pointer-events: none;
-  clip-path: polygon(
-    0 0,
-    100% 0,
-    99% 15%,
-    100% 32%,
-    99% 50%,
-    100% 71%,
-    99% 90%,
-    100% 100%,
-    0 100%,
-    1% 84%,
-    0 71%,
-    1% 55%,
-    0 31%,
-    1% 19%
-  );
-}
 .print .art {
   border-radius: 0;
   width: 100%;
@@ -1127,7 +951,7 @@ main.wrap > .mast {
 }
 .health {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   border-block: 1px solid #a1ac9c;
   padding: 16px 0 20px;
   column-gap: 16px;
@@ -1135,41 +959,10 @@ main.wrap > .mast {
 .health > .between {
   grid-column: 1/-1;
 }
-.health details,
-.health details + details {
-  border: 0;
-  border-top: 1px dashed #c8cabf;
-  min-width: 0;
-}
-.health summary {
-  gap: 7px;
-  min-height: 60px;
-}
-.health strong {
-  font-size: 15px;
-}
-.health summary > small,
-.health .stages,
-.health progress {
-  display: none;
-}
 .health i,
 .moment i {
   background: none;
   width: 28px;
-}
-.health details[open] {
-  background: #fffdf4;
-  padding: 0 10px;
-  box-shadow: 0 3px 12px #263a350c;
-}
-.health details[open] summary {
-  flex-wrap: wrap;
-}
-.health details[open] .stages,
-.health details[open] progress {
-  display: flex;
-  width: 90%;
 }
 .columns {
   display: grid;
@@ -1180,23 +973,13 @@ main.wrap > .mast {
 }
 .notepaper {
   position: sticky;
-  top: 40px;
+  top: var(--header-offset);
   transform: rotate(-1.5deg);
   background:
     repeating-linear-gradient(transparent 0 31px, #bfb38e45 31px 32px), #f5e9c8;
   line-height: 32px;
   padding: 32px;
   box-shadow: 1px 6px 14px #6a603019;
-}
-.notepaper:before {
-  content: "";
-  position: absolute;
-  right: 30px;
-  top: -8px;
-  width: 26px;
-  height: 60px;
-  background: var(--red);
-  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 80%, 0 100%);
 }
 .notepaper p {
   margin: 16px 0;
@@ -1224,37 +1007,6 @@ main.wrap > .mast {
   flex: none;
   font: italic 17px Georgia;
 }
-.album {
-  margin: 32px 0;
-}
-.photos {
-  gap: 24px;
-  margin: 26px 0;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-}
-.photos button {
-  background: #fffef7;
-  padding: 9px;
-  border-radius: 1px;
-  box-shadow: 0 3px 10px #362e131f;
-  position: relative;
-  transform: rotate(-2deg);
-}
-.photos button:nth-child(even) {
-  transform: rotate(2deg);
-}
-.photos button:before {
-  height: 18px;
-  top: -7px;
-  width: 35%;
-  left: 32%;
-}
-.photos button img {
-  border-radius: 0;
-}
-.photos button:hover {
-  transform: scale(1.04);
-}
 .charts .paper {
   border-radius: 2px;
   border-color: #d7d4c3;
@@ -1281,9 +1033,6 @@ main.wrap > .mast {
   }
   .dateprint strong {
     font-size: 84px;
-  }
-  .dateprint .seal {
-    width: 62px;
   }
   .health {
     grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -1346,10 +1095,6 @@ main.wrap > .mast {
   .print {
     padding: 8px 8px 0;
   }
-  .print:before {
-    height: 21px;
-    top: -9px;
-  }
   .printline {
     font-size: 10px;
     letter-spacing: 0.07em;
@@ -1373,23 +1118,6 @@ main.wrap > .mast {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     column-gap: 8px;
   }
-  .health summary {
-    display: grid;
-    grid-template-columns: 25px 1fr 14px;
-    gap: 0;
-    padding: 4px;
-  }
-  .health summary strong {
-    grid-column: 1/4;
-    font-size: 16px;
-  }
-  .health summary > svg {
-    grid-column: 3;
-    grid-row: 1;
-  }
-  .health summary > span {
-    font-size: 14px;
-  }
   .moment {
     gap: 8px;
   }
@@ -1397,10 +1125,6 @@ main.wrap > .mast {
     position: relative;
     top: 0;
     padding: 20px;
-  }
-  .photos {
-    gap: 12px;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .sync {
     font-size: 12px;
@@ -1411,9 +1135,6 @@ main.wrap > .mast {
   }
   .brand {
     font-size: 26px;
-  }
-  .brand img {
-    width: 29px;
   }
   .week button {
     display: flex;
@@ -1479,23 +1200,6 @@ body {
   max-height: 68vh;
   object-fit: contain;
 }
-.photos button img {
-  height: clamp(96px, 14vw, 182px);
-  width: 100%;
-  aspect-ratio: auto;
-  object-fit: cover;
-}
-.photos button img.evidence {
-  object-position: center 10%;
-  background: #f1eee6;
-}
-.photos button strong {
-  font-size: 15px;
-  max-width: 100%;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
 .viewer {
   overscroll-behavior: contain;
 }
@@ -1533,16 +1237,6 @@ body {
   padding: 30px 38px;
   position: relative;
   gap: 18px;
-}
-.plan:after {
-  content: "";
-  position: absolute;
-  width: 28px;
-  height: 56px;
-  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 78%, 0 100%);
-  background: var(--red);
-  right: 30px;
-  top: -5px;
 }
 .plan .amount {
   display: flex;
@@ -1643,4 +1337,95 @@ body {
   .print .art img {
     max-height: 50vh;
   }
+}
+
+.health section {
+  border-top: 1px dashed #c8cabf;
+  padding-top: 12px;
+  margin-top: 8px;
+  overflow-wrap: anywhere;
+}
+.health section div {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: #43594c;
+  font-size: 14px;
+}
+.health strong {
+  display: block;
+  font-size: 17px;
+  font-weight: 550;
+  margin: 6px 0;
+}
+.health small {
+  display: block;
+  font-size: 13px;
+  line-height: 1.6;
+}
+.moment {
+  align-items: flex-start;
+}
+.moment time small {
+  font: 11px system-ui;
+  color: #727b71;
+}
+.moment > div {
+  min-width: 0;
+}
+.evidence {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 10px;
+}
+.evidence button {
+  display: block;
+  padding: 5px;
+  background: #fffdf7;
+  border-radius: 2px;
+  box-shadow: 0 2px 7px #483e2526;
+}
+.evidence img {
+  display: block;
+  width: 96px;
+  height: 88px;
+  object-fit: contain;
+  background: #efede6;
+}
+.evidence small {
+  font-size: 12px;
+}
+@media (max-width: 1100px) and (min-width: 701px) {
+  .health {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@media (max-width: 700px) {
+  .health {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .chapters button {
+    gap: 8px;
+  }
+  .chapters small {
+    font-size: 12px;
+  }
+}
+
+.moment summary {
+  font-size: 13px;
+  color: #496951;
+  justify-content: flex-start;
+  gap: 4px;
+}
+.moment summary svg {
+  width: 14px;
+}
+.moment details[open] svg {
+  transform: rotate(90deg);
+}
+.plate > small {
+  display: block;
+  margin-top: 8px;
 }

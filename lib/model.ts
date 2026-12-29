@@ -41,6 +41,8 @@ const payloads = {
   water: z.strictObject({ volume_ml: num }),
   exercise: z.strictObject({
     action: str,
+    training_type: z.enum(["aerobic", "strength", "other"]).optional(),
+    session_id: str.optional(),
     duration_s: duration.optional(),
     distance_m: num.optional(),
     sets: num.int().optional(),
@@ -91,12 +93,58 @@ export const precision = {
   estimated: "估算",
 };
 export const blank = () => ({
+  comic_pending: false,
   revision: 0,
   events: [] as Entry[],
   comics: [] as any[],
   review: null as any,
 });
 export type Day = ReturnType<typeof blank>;
+type Timestamp = { occurred_at?: string | null; received_at?: string | null };
+export const displayTime = (e: Timestamp) =>
+  e.occurred_at ?? e.received_at ?? null;
+export function instant(e: Timestamp) {
+  const t = displayTime(e);
+  return t ? Date.parse(t) : Infinity;
+}
+export const chronological = (a: Timestamp, b: Timestamp) =>
+  instant(a) - instant(b);
+export function training(e: Entry) {
+  const { action, training_type, reps, sets } = e.payload;
+  if (training_type) return training_type;
+  if (
+    /步行|徒步|散步|走路|快走|健走|跑步|慢跑|快跑|骑行|单车|自行车|游泳|跳绳|有氧|walk|run|jog|cycl|bik|swim/i.test(
+      action,
+    )
+  )
+    return "aerobic";
+  if (
+    reps ||
+    sets ||
+    /力量|引体|俯卧撑|卷腹|深蹲|举铁|平板支撑|硬拉|卧推|哑铃|strength|squat|push.?up|pull.?up/i.test(
+      action,
+    )
+  )
+    return "strength";
+  return "other";
+}
+function session(e: Entry) {
+  const key = e.payload.session_id
+    ? ["session", e.payload.session_id]
+    : displayTime(e)
+      ? ["time", instant(e)]
+      : e.source_ref
+        ? ["message", e.source_ref]
+        : ["unconfirmed"];
+  return JSON.stringify([e.source_system, ...key]);
+}
+export function actionTotals(entries: Entry[]) {
+  const totals: Record<string, number> = Object.create(null);
+  for (const { payload } of entries)
+    if (payload.reps)
+      totals[payload.action] = (totals[payload.action] ?? 0) + payload.reps;
+  return totals;
+}
 export function aggregate(day: Day) {
   const all = (k: Kind) => day.events.filter((e) => e.kind === k),
     sum = (events: Entry[], key: string) => {
@@ -108,20 +156,19 @@ export function aggregate(day: Day) {
       ["measured", "reported", "estimated"].indexOf(a.precision) -
         ["measured", "reported", "estimated"].indexOf(b.precision) ||
       Number(!!b.payload.morning) - Number(!!a.payload.morning) ||
-      (a.occurred_at || "~").localeCompare(b.occurred_at || "~"),
+      chronological(a, b),
   )[0];
-  const actions: Record<string, number> = {};
-  for (const e of all("exercise"))
-    if (e.payload.reps)
-      actions[e.payload.action] =
-        (Object.hasOwn(actions, e.payload.action)
-          ? actions[e.payload.action]
-          : 0) + e.payload.reps;
+  const aerobic = all("exercise").filter((e) => training(e) === "aerobic"),
+    strength = all("exercise").filter((e) => training(e) === "strength");
+  const actions = actionTotals(all("exercise"));
   return {
     weight: weight?.payload.kg ?? null,
     water: sum(all("water"), "volume_ml"),
     sleep: sum(all("sleep"), "duration_s"),
     exercise: sum(all("exercise"), "duration_s"),
+    aerobic: sum(aerobic, "duration_s"),
+    aerobic_distance_m: sum(aerobic, "distance_m"),
+    strength: new Set(strength.map(session)).size || null,
     walking: sum(
       all("exercise").filter((e) => /步行|散步|walk/i.test(e.payload.action)),
       "duration_s",

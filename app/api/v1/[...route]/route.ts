@@ -4,6 +4,8 @@ import sharp from "sharp";
 import { z } from "zod";
 import {
   aggregate,
+  displayTime,
+  chronological,
   event,
   date,
   blank,
@@ -138,6 +140,14 @@ async function handle(r: NextRequest) {
         : null;
       if (bearer ? !token : !(await session(b, cookie)))
         fail(401, "unauthorized");
+      if (get && path === "connection") {
+        if (!token) fail(403, "agent_only");
+        return json({
+          grant_id: token.id,
+          scopes: token.scopes,
+          expires: token.expires,
+        });
+      }
       const actor = token?.id || "owner";
       function allow(scope?: string) {
         if (token && !token.scopes.includes(scope)) fail(403, "scope");
@@ -176,8 +186,8 @@ async function handle(r: NextRequest) {
           count: events.length,
           pending,
           lastReceived: events
-            .map((e) => e.received_at)
-            .sort()
+            .flatMap((e) => (e.received_at ? [e.received_at] : []))
+            .sort((a, b) => Date.parse(a) - Date.parse(b))
             .at(-1),
         };
       };
@@ -209,7 +219,12 @@ async function handle(r: NextRequest) {
       const goals = (d: string) =>
         Object.fromEntries(
           b.goals
-            .filter((g) => g.date <= d && (!g.until || d <= g.until))
+            .filter(
+              (g) =>
+                !["walk", "walking", "reading"].includes(g.kind) &&
+                g.date <= d &&
+                (!g.until || d <= g.until),
+            )
             .sort((a, c) => a.date.localeCompare(c.date))
             .map((g) => [g.kind, g.value]),
         );
@@ -217,6 +232,7 @@ async function handle(r: NextRequest) {
         allow();
         return json({
           local,
+          agentScript: local ? process.cwd() + "/scripts/agent.mjs" : undefined,
           receipts: dates
             .map((date) => ({ date, ...sync(date) }))
             .filter((x) => x.count || x.pending)
@@ -230,14 +246,22 @@ async function handle(r: NextRequest) {
       }
       if (post && path === "tokens") {
         allow();
-        const data = z
+        const { unique_name, ...data } = z
           .strictObject({
-            name: z.string().min(1).max(60),
+            unique_name: z.boolean().optional(),
+            name: z.string().trim().min(1).max(60),
             scopes: z.array(z.enum(scopes)).min(1),
             days: z.number().int().min(1).max(90),
             summary_dates: z.array(date).max(31).default([]),
           })
           .parse(input);
+        if (
+          unique_name &&
+          b.tokens.some(
+            (t) => !t.revoked && t.expires > now && t.name.trim() === data.name,
+          )
+        )
+          fail(409, "active_grant");
         const value = secret(),
           t = {
             ...data,
@@ -266,8 +290,8 @@ async function handle(r: NextRequest) {
               "water",
               "weight",
               "sleep",
-              "reading",
-              "walking",
+              "aerobic",
+              "strength",
               "meditation",
             ]),
             value: z.number().positive(),
@@ -279,6 +303,8 @@ async function handle(r: NextRequest) {
             Date.parse(goal.until) - Date.parse(goal.date) > 3649 * 86400000)
         )
           fail(400, "range");
+        if (goal.kind === "strength" && !Number.isSafeInteger(goal.value))
+          fail(400, "sessions");
         b.goals.push(goal);
         return json({ ok: true });
       }
@@ -371,7 +397,6 @@ async function handle(r: NextRequest) {
             occurred_at: e.occurred_at
               ? new Date(e.occurred_at).toISOString()
               : null,
-            received_at: e.received_at || new Date().toISOString(),
             actor,
             digest: hash(JSON.stringify(e)),
             id: uuid(),
@@ -481,6 +506,8 @@ async function handle(r: NextRequest) {
             journal_date: id,
             source_revision: a.revision,
             metrics: aggregate(a),
+            comic_brief:
+              "日系极简卡通插画，柔和色块、手绘细线、适当留白，画内无文字。日记主人公为成年男性，四格保持同一人物。未获肖像授权时仅使用虚构男性角色。",
             events: a.events
               .filter((e: any) => !token || e.actor === actor)
               .map((e) => ({ id: e.id, revision: e.revision })),
@@ -527,6 +554,10 @@ async function handle(r: NextRequest) {
               .parse(input);
             return json(a.review);
           }
+          if (op === "comic-pending") {
+            a.comic_pending = true;
+            return json({ pending: true });
+          }
           if (op === "comics") {
             const c = z
               .strictObject({
@@ -549,7 +580,7 @@ async function handle(r: NextRequest) {
               .parse(input);
             if (
               (c.character_version === null
-                ? !!token || c.style !== "存档插画"
+                ? c.style !== "通用插画" && (!!token || c.style !== "存档插画")
                 : !b.characters.some(
                     (x) => x.version === c.character_version && x.consent,
                   )) ||
@@ -563,15 +594,27 @@ async function handle(r: NextRequest) {
               ) ||
               c.panels.some((x) =>
                 x.linked_event_ids.some(
-                  (i) => !a.events.some((e) => e.id === i),
+                  (i) =>
+                    !a.events.some(
+                      (e: any) => e.id === i && (!token || e.actor === actor),
+                    ),
                 ),
               )
             )
               fail(400, "links");
-            a.comics = [
-              c,
-              ...a.comics.filter((x) => x.media_id !== c.media_id),
-            ];
+            if (
+              Object.entries(b.days).some(
+                ([d, day]) =>
+                  d !== id && day.comics.some((x) => x.media_id === c.media_id),
+              )
+            )
+              fail(409, "comic_date");
+            const prior = a.comics.find((x) => x.media_id === c.media_id);
+            if (prior && JSON.stringify(prior) !== JSON.stringify(c))
+              fail(409, "comic_version");
+            a.comic_pending = false;
+            if (prior) return json(prior);
+            a.comics = [c, ...a.comics];
             return json(c);
           }
           if (op === "select") {
@@ -658,15 +701,19 @@ async function handle(r: NextRequest) {
               d,
               [
                 "# " + d + " " + (days[d].review?.title || ""),
-                ...days[d].events.map(
-                  (e) =>
-                    "- " +
-                    (e.occurred_at || "未知") +
-                    " " +
-                    e.raw_text +
-                    " " +
-                    JSON.stringify(e.payload),
-                ),
+                ...days[d].events
+                  .slice()
+                  .sort(chronological)
+                  .map(
+                    (e) =>
+                      "- " +
+                      (displayTime(e) || "未知") +
+                      (!e.occurred_at && e.received_at ? "（记录时间）" : "") +
+                      " " +
+                      e.raw_text +
+                      " " +
+                      JSON.stringify(e.payload),
+                  ),
                 ...["daily_summary", "reflection", "next_steps"].map(
                   (k) => days[d].review?.[k],
                 ),
@@ -707,7 +754,15 @@ async function handle(r: NextRequest) {
           coverage: range.length,
           rows,
           periods,
-          units: { weight: "kg", water: "mL", duration: "s", actions: "reps" },
+          units: {
+            weight: "kg",
+            water: "mL",
+            duration: "s",
+            aerobic: "s",
+            aerobic_distance_m: "m",
+            strength: "sessions",
+            actions: "reps",
+          },
         });
       }
       if (p === "media") {

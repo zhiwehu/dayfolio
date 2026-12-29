@@ -1,7 +1,8 @@
 import "./style.css";
+import "./edition.css";
 export const metadata = {
   title: "Dayfolio · 人生手账",
-  icons: { icon: "/icon.svg", apple: "/icon.svg" },
+  icons: { icon: "/dayfolio.png", apple: "/dayfolio.png" },
   appleWebApp: { capable: true },
 };
 export default function Layout({ children }: { children: React.ReactNode }) {

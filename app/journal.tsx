@@ -2,12 +2,19 @@
 import React, { useState as state, useEffect as effect, useRef } from "react";
 import {
   BookOpen,
+  ArrowUp,
+  ArrowUpRight,
+  Check,
+  Palette,
+  Sunrise,
+  Sun,
+  Sunset,
+  MoonStar,
   ChartNoAxesCombined,
   ChevronLeft,
   ChevronRight,
   CalendarDays,
   Link2,
-  Images,
   Expand,
   Clock3,
   Feather,
@@ -24,7 +31,6 @@ import {
   Download,
   ZoomIn,
   ZoomOut,
-  ChevronDown,
   LockKeyhole,
   Settings2,
   LogOut,
@@ -33,6 +39,11 @@ import {
   today,
   shift,
   aggregate,
+  actionTotals,
+  displayTime,
+  instant,
+  chronological,
+  training,
   clock,
   labels,
   precision,
@@ -60,6 +71,8 @@ export async function api(
   if (!r.ok) {
     if (r.status === 401 && !["login"].includes(url) && method !== "DELETE")
       location.replace("/login");
+    if (out.error?.code === "active_grant")
+      throw Error("已有同名有效授权，请核对下方列表。");
     throw Error(
       (
         {
@@ -90,10 +103,50 @@ const icons = {
   life: Camera,
   note: Feather,
 };
+
+const inks = { ocean: "靛海", pine: "松烟", clay: "赤陶" };
+type Ink = keyof typeof inks;
+const preference = "dayfolio-ink";
+function InkPicker({ ink, onPick }: { ink: Ink; onPick: (v: Ink) => void }) {
+  return (
+    <fieldset className="inks">
+      <legend>手账配色</legend>
+      <div>
+        {(Object.keys(inks) as Ink[]).map((k) => (
+          <button
+            type="button"
+            key={k}
+            data-ink={k}
+            aria-pressed={ink === k}
+            onClick={() => onPick(k)}
+          >
+            <span>{ink === k && <Check />}</span>
+            {inks[k]}
+          </button>
+        ))}
+      </div>
+    </fieldset>
+  );
+}
+function DayPart({ name }: { name: string }) {
+  const Glyph =
+    (
+      { 晨间: Sunrise, 午间: Sun, 下午: Sunset, 晚间: MoonStar } as Record<
+        string,
+        typeof Sun
+      >
+    )[name] || Clock3;
+  return (
+    <h3>
+      <Glyph aria-hidden="true" />
+      {name}
+    </h3>
+  );
+}
 export function Brand() {
   return (
     <a className="brand" href="/journal">
-      <img src="/icon.svg" alt="" />
+      <span className="cat face" aria-hidden="true" />
       Dayfolio
     </a>
   );
@@ -104,7 +157,7 @@ const time = (n: number) =>
   Math.floor(n / 3600)
     ? Math.floor(n / 3600) + " 小时 " + Math.floor((n % 3600) / 60) + " 分"
     : Math.floor(n / 60) + " 分" + (n % 60 ? " " + (n % 60) + " 秒" : "");
-const categories = Object.keys(labels) as Kind[];
+
 function Icon({ k }: { k: Kind }) {
   const I = icons[k];
   return (
@@ -127,6 +180,184 @@ function desc(e: Entry) {
   ]
     .filter(Boolean)
     .join(" · ");
+}
+
+type Photo = {
+  id: string;
+  filename: string;
+  kind: string;
+  captured_at?: string;
+  source: string;
+};
+function stamp(e: Entry) {
+  return (
+    clock(displayTime(e)) + (!e.occurred_at && e.received_at ? " 记录时间" : "")
+  );
+}
+function group(t: string | null) {
+  if (!t) return "时间未知";
+  const h = Number(clock(t).slice(0, 2));
+  return h < 11 ? "晨间" : h < 14 ? "午间" : h < 18 ? "下午" : "晚间";
+}
+function SleepStages({ entry }: { entry: Entry }) {
+  const names = { deep: "深睡", light: "浅睡", rem: "快速眼动", awake: "清醒" };
+  const stages: { stage: keyof typeof names; duration_s: number }[] =
+    entry.payload.stages ?? [];
+  if (!stages.length) return null;
+  return (
+    <details>
+      <summary>
+        睡眠阶段 <ChevronRight />
+      </summary>
+      {Object.entries(names).map(([key, label]) => {
+        const duration = stages
+          .filter((x) => x.stage === key)
+          .reduce((total, x) => total + x.duration_s, 0);
+        return duration ? (
+          <small key={key}>
+            {label} · {time(duration)}
+          </small>
+        ) : null;
+      })}
+    </details>
+  );
+}
+function timeline(events: Entry[], photos: Photo[]) {
+  type Row = {
+    id: string;
+    occurred_at: string | null;
+    items: Entry[];
+    images: Photo[];
+  };
+  const rows: Row[] = [],
+    grouped = new Map<string, Row>(),
+    linked = new Map<string, Row>();
+  for (const e of events) {
+    const key = displayTime(e)
+      ? [instant(e), e.kind, !!e.occurred_at, e.payload.session_id].join("/")
+      : e.id;
+    let row = grouped.get(key);
+    if (!row) {
+      row = { id: e.id, occurred_at: displayTime(e), items: [], images: [] };
+      grouped.set(key, row);
+      rows.push(row);
+    }
+    row.items.push(e);
+    for (const id of e.media) if (!linked.has(id)) linked.set(id, row);
+  }
+  for (const m of photos) {
+    const row = linked.get(m.id);
+    if (row) row.images.push(m);
+    else
+      rows.push({
+        id: m.id,
+        occurred_at: m.captured_at ?? null,
+        items: [],
+        images: [m],
+      });
+  }
+  return rows.sort(chronological);
+}
+function BodyNotes({
+  events,
+  metrics,
+  goals,
+  onTrends,
+}: {
+  events: Entry[];
+  metrics: ReturnType<typeof aggregate>;
+  goals: Record<string, number>;
+  onTrends: () => void;
+}) {
+  const fields = [
+    "sleep",
+    "weight",
+    "water",
+    "meal",
+    "aerobic",
+    "strength",
+  ] as const;
+  const notes = fields.map((k) => {
+    const workout = k === "aerobic" || k === "strength";
+    const list = events.filter((e) =>
+      workout ? e.kind === "exercise" && training(e) === k : e.kind === k,
+    );
+    if (!list.length) return null;
+    const value =
+      k === "meal"
+        ? [...new Set(list.map((e) => e.payload.meal))].join("、")
+        : metrics[k];
+    const format = (v: number) =>
+      k === "weight"
+        ? v + " kg"
+        : k === "water"
+          ? v + " mL"
+          : k === "strength"
+            ? v + " 次"
+            : time(v);
+    const distance = metrics.aerobic_distance_m;
+    const detail =
+      k === "strength"
+        ? Object.entries(actionTotals(list))
+            .map(([name, n]) => name + " × " + n)
+            .concat(list.filter((e) => !e.payload.reps).map(desc))
+        : k === "aerobic"
+          ? [...new Set(list.map((e) => e.payload.action))].join("、")
+          : k === "weight" || k === "sleep"
+            ? list
+                .filter((e) => k === "sleep" || e.payload.kg === value)
+                .slice(0, 1)
+                .map(stamp)
+                .join("")
+            : "";
+    return (
+      <section key={k}>
+        <div>
+          <Icon k={workout ? "exercise" : k} />
+          {k === "aerobic"
+            ? "有氧运动"
+            : k === "strength"
+              ? "力量训练"
+              : labels[k]}
+        </div>
+        <strong className={k === "meal" ? "meals" : undefined}>
+          {[
+            typeof value === "string" ? value : value ? format(value) : null,
+            k === "aerobic" && distance
+              ? +(distance / 1000).toFixed(3) + " km"
+              : null,
+          ]
+            .filter(Boolean)
+            .join(" · ") || "已记录"}
+        </strong>
+        {Array.isArray(detail) ? (
+          <small className="repetitions">
+            {detail.map((item, i) => (
+              <span key={i}>{item}</span>
+            ))}
+          </small>
+        ) : (
+          detail && <small>{detail}</small>
+        )}
+        {goals[k] && <small>目标 {format(goals[k])}</small>}
+      </section>
+    );
+  });
+  return notes.some(Boolean) ? (
+    <article className="health">
+      <div className="between">
+        <h2>
+          <HeartPulse />
+          身体笔记
+        </h2>
+        <button aria-label="查看趋势" onClick={onTrends}>
+          <ChartNoAxesCombined />
+          <ChevronRight />
+        </button>
+      </div>
+      {notes}
+    </article>
+  ) : null;
 }
 export function Modal({
   close,
@@ -178,11 +409,21 @@ function Login({ local }: { local: boolean }) {
         }}
       >
         <Brand />
+        <div className="frontispiece" aria-hidden="true" />
         <h2>打开我的手账</h2>
         {!local && (
-          <input type="email" name="email" placeholder="邮箱" required />
+          <input
+            type="email"
+            aria-label="邮箱"
+            autoComplete="username"
+            name="email"
+            placeholder="邮箱"
+            required
+          />
         )}
         <input
+          aria-label="密码"
+          autoComplete="current-password"
           type="password"
           name="password"
           placeholder={local ? "本地密码" : "密码"}
@@ -227,6 +468,27 @@ export default function Journal({
     [panel, choose] = state(-1),
     [picked, pick] = state<string>(),
     [version, setVersion] = state(0);
+  const [ink, setInk] = state<Ink>("ocean");
+  effect(() => {
+    try {
+      const selected = localStorage.getItem(preference);
+      if (selected && Object.hasOwn(inks, selected)) setInk(selected as Ink);
+    } catch {
+      /* Private browsing may disable storage. */
+    }
+  }, []);
+  effect(() => {
+    document.body.dataset.ink = ink;
+  }, [ink]);
+  function changeInk(value: Ink) {
+    setInk(value);
+    try {
+      localStorage.setItem(preference, value);
+    } catch {
+      say("当前浏览器仅本次使用此配色");
+    }
+  }
+  const picker = <InkPicker ink={ink} onPick={changeInk} />;
   const close = () => show("");
   effect(() => {
     const err = (e: PromiseRejectionEvent) => {
@@ -298,24 +560,48 @@ export default function Journal({
     window.scrollTo(0, 0);
   };
   const day = (s: string) => go("journal", s);
+  const connections = () => {
+    go("settings");
+    history.replaceState({}, "", "/settings#connection");
+  };
   const a = data || { ...blank(), media: [], dates: [], goals: {} },
-    events: Entry[] = [...a.events].sort((a, b) =>
-      (a.occurred_at || "~").localeCompare(b.occurred_at || "~"),
-    ),
+    events: Entry[] = [...a.events].sort(chronological),
     comic = a.comics[version] || a.comics[0],
-    photos = a.media
-      .filter((m: any) => m.kind !== "comic")
-      .sort(
-        (a: any, b: any) =>
-          Date.parse(a.captured_at || a.received_at) -
-          Date.parse(b.captured_at || b.received_at),
+    photos: Photo[] = a.media
+      .filter((m: Photo) => m.kind !== "comic")
+      .sort((a: Photo, b: Photo) =>
+        chronological(
+          { occurred_at: a.captured_at },
+          { occurred_at: b.captured_at },
+        ),
       ),
+    rows = timeline(events, photos),
     gallery = comic
       ? [a.media.find((m: any) => m.id === comic.media_id), ...photos]
       : photos,
     current = gallery[index],
     review = a.review,
-    metrics: any = aggregate(a);
+    metrics = aggregate(a);
+  const syncState =
+    offline || a.sync?.pending
+      ? "pending"
+      : a.sync?.count
+        ? "on"
+        : a.agentActive
+          ? "pending"
+          : "off";
+  const syncLabel = { on: "已同步", pending: "待同步", off: "未连接" }[
+    syncState
+  ];
+  const syncInfo = offline
+    ? "刷新失败，请检查网络"
+    : a.sync?.pending
+      ? a.sync.pending + " 个附件待重试"
+      : a.sync?.count
+        ? "已收到 " + a.sync.count + " 条记录"
+        : a.agentActive
+          ? "当日尚未收到记录"
+          : "没有有效写入授权";
   const open = (id: string) => {
     view(gallery.findIndex((m: any) => m.id === id));
     scale(1);
@@ -333,6 +619,12 @@ export default function Journal({
     window.addEventListener("keydown", fn);
     return () => window.removeEventListener("keydown", fn);
   }, [mode, gallery.length]);
+  effect(() => {
+    if (panel >= 0 || picked)
+      document
+        .querySelector(".moment.lit")
+        ?.scrollIntoView({ block: "center" });
+  }, [panel, picked]);
   const toast = msg && (
     <div className="toast" role="alert">
       {msg}
@@ -352,8 +644,8 @@ export default function Journal({
     shift(d, i - ((weekday + 6) % 7)),
   );
   const volume = a.dates.indexOf(d) + 1;
-  const sceneEvents = events.filter((e) => e.occurred_at),
-    moments = [...new Set(sceneEvents.map((e) => clock(e.occurred_at)))],
+  const sceneEvents = events.filter((e) => displayTime(e)),
+    moments = [...new Set(sceneEvents.map((e) => stamp(e)))],
     stops = moments
       .filter(
         (t, i) =>
@@ -366,7 +658,7 @@ export default function Journal({
           ].includes(i),
       )
       .map((t) => {
-        const g = sceneEvents.filter((e) => clock(e.occurred_at) === t);
+        const g = sceneEvents.filter((e) => stamp(e) === t);
         return {
           caption: [
             ...new Set(
@@ -379,37 +671,33 @@ export default function Journal({
           linked_event_ids: g.map((e) => e.id),
         };
       }),
-    chapters = comic?.panels || stops,
+    chapters =
+      comic?.panels.map((p: { linked_event_ids: string[] }) => {
+        const first = events.find(
+          (e) => p.linked_event_ids.includes(e.id) && displayTime(e),
+        );
+        return { ...p, time: first ? stamp(first) : "时间未知" };
+      }) || stops,
     focus = picked
       ? {
           time: picked,
           linked_event_ids: sceneEvents
-            .filter((e) => clock(e.occurred_at) === picked)
+            .filter((e) => stamp(e) === picked)
             .map((e) => e.id),
         }
       : chapters[panel];
-  const group = (e: Entry) =>
-    !e.occurred_at
-      ? "时间未知"
-      : +clock(e.occurred_at).slice(0, 2) < 6
-        ? "凌晨"
-        : +clock(e.occurred_at).slice(0, 2) < 9
-          ? "晨间"
-          : +clock(e.occurred_at).slice(0, 2) < 11
-            ? "上午"
-            : +clock(e.occurred_at).slice(0, 2) < 14
-              ? "午间"
-              : +clock(e.occurred_at).slice(0, 2) < 18
-                ? "下午"
-                : "晚间";
   return (
     <>
+      <a className="skip" href="#content">
+        跳至正文
+      </a>
       <header>
         <div className="wrap bar">
           <Brand />
 
-          <nav>
+          <nav aria-label="主要页面">
             <button
+              aria-current={page === "journal" ? "page" : undefined}
               className={page === "journal" ? "active" : ""}
               onClick={() => day(d)}
             >
@@ -417,6 +705,7 @@ export default function Journal({
               日记
             </button>
             <button
+              aria-current={page === "trends" ? "page" : undefined}
               className={page === "trends" ? "active" : ""}
               onClick={() => go("trends")}
             >
@@ -425,51 +714,30 @@ export default function Journal({
             </button>
           </nav>
           <div className="row">
-            <button
-              aria-label="同步状态"
-              className="sync"
-              onClick={() => go("settings")}
-            >
-              <b
-                className={
-                  !offline && !a.sync?.pending && a.sync?.count ? "on" : ""
-                }
-              />
-              {demo
-                ? "虚构演示"
-                : offline
-                  ? "待重试"
-                  : page !== "journal"
-                    ? "连接管理"
-                    : a.sync?.pending
-                      ? "待重试"
-                      : a.sync?.count
-                        ? "已同步 · " + a.sync.count + " 条"
-                        : a.agentActive
-                          ? "待接收"
-                          : "未连接"}
-            </button>
+            {page === "journal" && (data || offline) && (
+              <button
+                className="sync"
+                onClick={connections}
+                title={d + " · " + syncInfo}
+              >
+                <b aria-hidden="true" className={syncState} />
+                {syncLabel}
+              </button>
+            )}
             <button
               aria-label="个人菜单"
               className="avatar"
+              title="手账配色与个人设置"
               onClick={() => show("user")}
             >
-              <svg viewBox="0 0 44 44" width="44" height="44">
-                <circle cx="22" cy="22" r="22" fill="#f4debc" />
-                <circle cx="29" cy="15" r="6" fill="#de9457" />
-                <path
-                  d="M1 26Q9 13 20 22T43 25A21 21 0 0 1 1 26"
-                  fill="#8da78b"
-                />
-                <path d="M4 33Q24 19 42 29A22 22 0 0 1 4 33" fill="#41644f" />
-              </svg>
+              <Palette aria-hidden="true" />
             </button>
           </div>
         </div>
       </header>
-      <main className="wrap">
+      <main id="content" tabIndex={-1} className="wrap">
         {page === "settings" ? (
-          <Settings />
+          <Settings appearance={picker} />
         ) : page === "trends" ? (
           <Trends day={day} />
         ) : (
@@ -482,12 +750,16 @@ export default function Journal({
                   </button>
                   <button
                     aria-label="日历"
+                    title="打开日历"
                     onClick={() => {
                       setMonth(d.slice(0, 7) + "-01");
                       show("calendar");
                     }}
                   >
                     <CalendarDays />
+                    <span>
+                      {d.slice(0, 4)} / {d.slice(5, 7)}
+                    </span>
                   </button>
                   <button aria-label="后一天" onClick={() => day(shift(d, 1))}>
                     <ChevronRight />
@@ -540,28 +812,34 @@ export default function Journal({
                           ? "VOL. " + String(volume).padStart(3, "0")
                           : "未收录"}
                       </span>
-                      <span>✳</span>
+                      <span className="season">
+                        {
+                          [
+                            "冬",
+                            "冬",
+                            "春",
+                            "春",
+                            "春",
+                            "夏",
+                            "夏",
+                            "夏",
+                            "秋",
+                            "秋",
+                            "秋",
+                            "冬",
+                          ][+d.slice(5, 7) - 1]
+                        }{" "}
+                        · {d.slice(0, 4)}
+                      </span>
                     </div>
                     <div className="dateprint">
-                      <strong>{d.slice(-2)}</strong>
+                      <strong aria-label={d}>{d.slice(-2)}</strong>
                       <div>
-                        {d.slice(0, 4)} . {d.slice(5, 7)}
+                        {+d.slice(5, 7)} 月
                         <br />
                         星期{names[weekday]}
                       </div>
-                      <svg
-                        viewBox="0 0 90 90"
-                        className="seal"
-                        aria-hidden="true"
-                      >
-                        <circle cx="45" cy="45" r="42" />
-                        <circle cx="45" cy="45" r="38" strokeDasharray="1 3" />
-                        <path d="M14 53L33 32L44 45L57 28L77 53ZM24 60Q34 56 45 60T66 60M32 66H58" />
-                        <circle cx="44" cy="25" r="6" />
-                        <text x="45" y="78" textAnchor="middle">
-                          DAYFOLIO
-                        </text>
-                      </svg>
+                      <span className="cat stroll" aria-hidden="true" />
                     </div>
                     <h1>
                       {review?.title ||
@@ -580,7 +858,12 @@ export default function Journal({
                     {review?.daily_summary ? (
                       <p>{review.daily_summary}</p>
                     ) : events.length ? (
-                      <p>{events[0].raw_text}</p>
+                      <p>
+                        {events.length} 条记录 ·{" "}
+                        {[...new Set(events.map((e) => labels[e.kind]))].join(
+                          "、",
+                        )}
+                      </p>
                     ) : (
                       <p>
                         {a.agentActive
@@ -599,15 +882,16 @@ export default function Journal({
                               choose(panel === i ? -1 : i);
                             }}
                           >
-                            <em>{fmt(i + 1)}</em>
+                            <em>{i + 1}</em>
                             <span>{x.caption}</span>
                             <small>{x.time}</small>
+                            <ArrowUpRight aria-hidden="true" />
                           </button>
                         ))}
                       </div>
                     )}
                     {!comic && !a.agentActive && !events.length && (
-                      <button className="green" onClick={() => go("settings")}>
+                      <button className="green" onClick={connections}>
                         连接智能体
                         <ChevronRight />
                       </button>
@@ -621,7 +905,17 @@ export default function Journal({
                           className="art"
                           onClick={() => open(comic.media_id)}
                         >
-                          <img alt="今日漫画" src={src(comic.media_id)} />
+                          <img
+                            alt="今日漫画"
+                            src={src(comic.media_id)}
+                            srcSet={
+                              src(comic.media_id) +
+                              "?thumb 480w, " +
+                              src(comic.media_id) +
+                              " 1440w"
+                            }
+                            sizes="(max-width: 700px) 95vw, 720px"
+                          />
                           <Expand />
                         </button>
                       ) : (
@@ -630,7 +924,7 @@ export default function Journal({
                           selected={focus?.linked_event_ids}
                           onPick={(e) => {
                             choose(-1);
-                            pick(clock(e.occurred_at));
+                            pick(stamp(e));
                           }}
                         />
                       )}
@@ -639,28 +933,26 @@ export default function Journal({
                           {comic
                             ? (comic.character_version
                                 ? "AI 插画　/　"
-                                : "存档插画　/　") +
+                                : comic.style === "通用插画"
+                                  ? "通用插画　/　"
+                                  : "存档插画　/　") +
                               comic.panels.length +
                               " 格"
                             : moments.length
-                              ? "时间印记 · 等待漫画"
-                              : "等待漫画"}
+                              ? "时段分布 · 漫画待绘"
+                              : "扉页 · 等待漫画"}
                         </span>
                         <span>{d.replaceAll("-", " . ")}</span>
                         <span>{volume ? "Nº " + fmt(volume) : "—"}</span>
                       </div>
                     </div>
-                    {focus && (
-                      <div className="caption">
-                        {focus.time}　
-                        {events
-                          .filter((e) => focus.linked_event_ids.includes(e.id))
-                          .map((e) => e.raw_text)
-                          .join(" · ") || focus.caption}
-                      </div>
-                    )}
-                    {comic && comic.source_revision !== a.revision && (
-                      <small>记录有更新，漫画待同步</small>
+                    {comic?.style === "通用插画" &&
+                      !comic.character_version && (
+                        <small>通用插画（虚构人物，非本人肖像）</small>
+                      )}
+                    {(a.comic_pending ||
+                      (comic && comic.source_revision !== a.revision)) && (
+                      <small>漫画待更新</small>
                     )}
                     {a.comics.length > 1 && (
                       <select
@@ -681,206 +973,113 @@ export default function Journal({
                     )}
                   </div>
                 </section>
-                {events.length > 0 && (
-                  <>
-                    <article className="health">
-                      <div className="between">
-                        <h2>
-                          <HeartPulse />
-                          身体笔记
-                        </h2>
-                        <button
-                          aria-label="查看趋势"
-                          onClick={() => go("trends")}
-                        >
-                          <ChartNoAxesCombined />
-                          <ChevronRight />
-                        </button>
-                      </div>
-                      {categories.slice(0, 8).map((k) => {
-                        const list = events.filter((e) => e.kind === k),
-                          v = metrics[k],
-                          goal = a.goals[k],
-                          stages = list.flatMap((e) => e.payload.stages || []);
-                        return (
-                          <details key={k} name="metric">
-                            <summary>
-                              <Icon k={k} />
-                              <span>{labels[k]}</span>
-                              <strong>
-                                {v != null ? (
-                                  k === "weight" ? (
-                                    v + " kg"
-                                  ) : k === "water" ? (
-                                    v.toLocaleString() + " mL"
-                                  ) : (
-                                    time(v)
-                                  )
-                                ) : list.length ? (
-                                  k === "meal" ? (
-                                    list.length + " 餐"
-                                  ) : k === "exercise" ? (
-                                    list.length + " 次"
-                                  ) : (
-                                    list[0].raw_text
-                                  )
-                                ) : (
-                                  <small>未记录</small>
-                                )}
-                              </strong>
-                              {k === "sleep" && stages.length > 0 ? (
-                                <span className="stages">
-                                  {stages.map((s, i) => (
-                                    <b
-                                      key={i}
-                                      className={s.stage}
-                                      style={{ flex: s.duration_s }}
-                                    />
-                                  ))}
-                                </span>
-                              ) : k === "water" && goal && v ? (
-                                <progress max={goal} value={v} />
-                              ) : k === "weight" && goal && v ? (
-                                <small>
-                                  距目标 {Math.abs(goal - v).toFixed(1)} kg
-                                </small>
-                              ) : k === "exercise" && list.length ? (
-                                <small>{list[0].payload.action}</small>
-                              ) : null}
-                              <ChevronDown size={14} />
-                            </summary>
-                            {list.map((e) => (
-                              <div className="detail" key={e.id}>
-                                {clock(e.occurred_at)} · {e.raw_text} {desc(e)}
-                                <br />
-                                <small>
-                                  {precision[e.precision]} · {e.source_system}
-                                </small>
-                                {e.media.map((id) => (
-                                  <button key={id} onClick={() => open(id)}>
-                                    {photos.find((m: any) => m.id === id)
-                                      ?.kind === "original_screenshot"
-                                      ? "查看原始截图"
-                                      : "查看原图"}
-                                  </button>
-                                ))}
-                              </div>
-                            ))}
-                            {goal && (
-                              <p>
-                                个人目标{" "}
-                                {k === "weight"
-                                  ? goal + " kg"
-                                  : k === "water"
-                                    ? goal + " mL"
-                                    : time(goal)}
-                              </p>
-                            )}
-                            {stages.length > 0 && (
-                              <small>
-                                深睡 / 浅睡 / 快速眼动 / 清醒（分钟）
-                                <br />
-                                {["deep", "light", "rem", "awake"]
-                                  .map((stage) =>
-                                    Math.round(
-                                      stages
-                                        .filter((s) => s.stage === stage)
-                                        .reduce((n, s) => n + s.duration_s, 0) /
-                                        60,
-                                    ),
-                                  )
-                                  .join(" / ")}
-                              </small>
-                            )}
-                          </details>
-                        );
-                      })}
-                    </article>
-                  </>
-                )}
-                {photos.length > 0 && (
-                  <section className="album">
-                    <h2>
-                      <Images />
-                      底片集 <small> / {fmt(photos.length)}</small>
-                    </h2>
-                    <div className="photos">
-                      {photos.map((m: any) => (
-                        <button key={m.id} onClick={() => open(m.id)}>
-                          <img
-                            loading="lazy"
-                            className={
-                              m.kind === "original_screenshot" ? "evidence" : ""
-                            }
-                            src={src(m.id) + "?thumb"}
-                            alt={m.filename}
-                          />
-                          <strong>
-                            {[
-                              ...new Set(
-                                events
-                                  .filter((e) => e.media.includes(m.id))
-                                  .map(
-                                    (e) => e.payload.action || labels[e.kind],
-                                  ),
-                              ),
-                            ].join(" · ") || m.source}
-                          </strong>
-                          <small>
-                            {clock(m.captured_at || m.received_at)} ·{" "}
-                            {m.kind === "photo" ? "照片" : "截图"}
-                          </small>
-                        </button>
-                      ))}
-                    </div>
-                  </section>
-                )}
+
+                <BodyNotes
+                  events={events}
+                  metrics={metrics}
+                  goals={a.goals}
+                  onTrends={() => go("trends")}
+                />
                 <div className="columns">
-                  {events.length > 0 && (
+                  {rows.length > 0 && (
                     <article className="moments">
                       <h2>
                         <Clock3 />
-                        这一天的片段
+                        这一天{" "}
+                        <small className="index-count">
+                          {events.length} 条记录
+                        </small>
                       </h2>
-                      {events.map((e, i) => (
-                        <React.Fragment key={e.id}>
-                          {(!i || group(events[i - 1]) !== group(e)) && (
-                            <h4>{group(e)}</h4>
-                          )}
-                          <div
-                            className={
-                              focus?.linked_event_ids.includes(e.id)
-                                ? "moment lit"
-                                : "moment"
-                            }
-                          >
-                            <time>
-                              {e.occurred_at ? clock(e.occurred_at) : "—"}
-                            </time>
-                            <Icon k={e.kind} />
-                            <div>
-                              {e.raw_text}
-                              <small>
-                                {desc(e)}　{e.source_system} ·{" "}
-                                {precision[e.precision]}
-                              </small>
+                      {rows.map(({ id, items, images, occurred_at: t }, i) => {
+                        const e = items[0];
+                        const texts = [
+                          ...new Set(items.map((x) => x.raw_text)),
+                        ];
+                        return (
+                          <React.Fragment key={id}>
+                            {(!i ||
+                              group(rows[i - 1].occurred_at) !== group(t)) && (
+                              <DayPart name={group(t)} />
+                            )}
+                            <div
+                              className={
+                                items.some((x) =>
+                                  focus?.linked_event_ids.includes(x.id),
+                                )
+                                  ? "moment lit"
+                                  : "moment"
+                              }
+                            >
+                              <time>
+                                {t ? clock(t) : "—"}
+                                {e && !e.occurred_at && e.received_at && (
+                                  <small>记录时间</small>
+                                )}
+                              </time>
+                              <Icon k={e?.kind ?? "life"} />
+                              <div>
+                                {e
+                                  ? texts.join(" · ")
+                                  : images[0].kind === "photo"
+                                    ? "生活照片"
+                                    : "原始截图"}
+                                {e && (
+                                  <small>
+                                    {[
+                                      ...items
+                                        .map(desc)
+                                        .filter((x) => x && !texts.includes(x)),
+                                      ...new Set(
+                                        items.map(
+                                          (x) =>
+                                            x.source_system +
+                                            " · " +
+                                            precision[x.precision],
+                                        ),
+                                      ),
+                                    ].join("　")}
+                                  </small>
+                                )}
+                                {items
+                                  .filter((x) => x.kind === "sleep")
+                                  .map((x) => (
+                                    <SleepStages key={x.id} entry={x} />
+                                  ))}
+                                {images.length > 0 && (
+                                  <div className="evidence">
+                                    {images.map((m) => (
+                                      <button
+                                        key={m.id}
+                                        aria-label={"查看原图 " + m.filename}
+                                        onClick={() => open(m.id)}
+                                      >
+                                        <img
+                                          loading="lazy"
+                                          src={src(m.id) + "?thumb"}
+                                          alt={m.filename}
+                                        />
+                                        <small>
+                                          {m.kind === "photo" ? "照片" : "截图"}{" "}
+                                          {m.captured_at &&
+                                            clock(m.captured_at)}
+                                        </small>
+                                      </button>
+                                    ))}
+                                  </div>
+                                )}
+                              </div>
                             </div>
-                            {e.media.map((id) => (
-                              <button
-                                key={id}
-                                aria-label="查看原图"
-                                onClick={() => open(id)}
-                              >
-                                <Camera />
-                              </button>
-                            ))}
-                          </div>
-                        </React.Fragment>
-                      ))}
+                          </React.Fragment>
+                        );
+                      })}
                     </article>
                   )}
-                  {review && (
-                    <article className="notepaper">
+                  {review && (review.reflection || review.next_steps) && (
+                    <article className="notepaper" id="letter">
+                      <span className="cat mail" aria-hidden="true" />
+                      <div className="letter-date">
+                        {d.replaceAll("-", " . ")}　 /　夜
+                      </div>
                       <h2>
                         <Feather />
                         晚间回信
@@ -888,18 +1087,43 @@ export default function Journal({
                       {review.source_revision !== a.revision && (
                         <small>记录已变动，复盘待更新</small>
                       )}
-                      <p>{review.daily_summary}</p>
+
                       {review.reflection && (
                         <>
                           <h4>做得好的事</h4>
                           <p>{review.reflection}</p>
                         </>
                       )}
-                      <h4>明日小目标</h4>
-                      <p>{review.next_steps}</p>
+                      {review.next_steps && (
+                        <>
+                          <h4>明日小目标</h4>
+                          <p>{review.next_steps}</p>
+                        </>
+                      )}
                     </article>
                   )}
                 </div>
+                <footer className="page-turn">
+                  <button disabled={!prev} onClick={() => day(prev)}>
+                    <ChevronLeft />
+                    <span>上一篇{prev && <small>{prev}</small>}</span>
+                  </button>
+                  <button
+                    onClick={() => {
+                      document
+                        .getElementById("content")
+                        ?.focus({ preventScroll: true });
+                      window.scrollTo(0, 0);
+                    }}
+                  >
+                    <ArrowUp />
+                    页首
+                  </button>
+                  <button disabled={!next} onClick={() => day(next)}>
+                    <span>下一篇{next && <small>{next}</small>}</span>
+                    <ChevronRight />
+                  </button>
+                </footer>
               </div>
             )}
           </>
@@ -911,6 +1135,7 @@ export default function Journal({
           {mode === "user" && (
             <>
               <h2>我的手账</h2>
+              {picker}
               <button onClick={() => go("settings")}>
                 <Settings2 />
                 设置 · 目标与连接
@@ -932,12 +1157,14 @@ export default function Journal({
               <h2>日历档案</h2>
               <div className="between">
                 <button
+                  aria-label="上个月"
                   onClick={() => setMonth(shift(month, -1).slice(0, 7) + "-01")}
                 >
                   <ChevronLeft />
                 </button>
                 {month.slice(0, 7)}
                 <button
+                  aria-label="下个月"
                   onClick={() => setMonth(shift(month, 32).slice(0, 7) + "-01")}
                 >
                   <ChevronRight />
@@ -979,7 +1206,9 @@ export default function Journal({
                 {current.kind === "comic"
                   ? comic?.character_version
                     ? "AI 插画"
-                    : "存档插画"
+                    : comic?.style === "通用插画"
+                      ? "通用插画（虚构人物，非本人肖像）"
+                      : "存档插画"
                   : current.kind === "photo"
                     ? "生活照片"
                     : "原始截图"}{" "}
@@ -1026,12 +1255,16 @@ export default function Journal({
                 </button>
               </div>
               <small>
-                {current.source} · {current.captured_at ? "拍摄" : "记录"}{" "}
-                {clock(current.captured_at || current.received_at)}　
-                {events
-                  .filter((e) => e.media.includes(current.id))
-                  .map((e) => e.raw_text)
-                  .join("、")}
+                {current.source}{" "}
+                {current.captured_at && " · 拍摄 " + clock(current.captured_at)}
+                　
+                {[
+                  ...new Set(
+                    events
+                      .filter((e) => e.media.includes(current.id))
+                      .map(stamp),
+                  ),
+                ].join("、")}
               </small>
             </>
           )}

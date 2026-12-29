@@ -1,19 +1,34 @@
 "use client";
 import { useState, useEffect } from "react";
 import { api } from "./journal";
+import Connection from "./connection";
 import Goals from "./goals";
-export default function Settings() {
+export default function Settings({
+  appearance,
+}: {
+  appearance: React.ReactNode;
+}) {
   const [s, set] = useState<any>(),
-    [key, show] = useState(""),
     [msg, say] = useState("");
   const refresh = () => api("settings").then(set);
   useEffect(() => {
     void refresh();
   }, []);
+  const ready = !!s;
+  useEffect(() => {
+    if (ready && location.hash === "#connection")
+      document.getElementById("connection")?.scrollIntoView();
+  }, [ready]);
   if (!s) return <p>读取设置…</p>;
   return (
     <>
-      <h1>个人设置</h1>
+      <div className="mast settings-mast">
+        <h1>
+          个人设置
+          <span className="cat nap" aria-hidden="true" />
+        </h1>
+        {appearance}
+      </div>
       <Goals goals={s.goals} refresh={refresh} />
       <h2>连接与存储</h2>
       <p>
@@ -22,12 +37,13 @@ export default function Settings() {
         {s.bytes >= 8e9 && "已达 8 GB，请检查容量"}
       </p>
       <div className="charts">
-        <article className="paper">
+        <article id="connection" className="paper connection">
           <h2>连接智能体</h2>
-          <small>{location.origin}/api/v1</small>
-          <p>
-            在智能体对话中说出今天的事，授权后由它整理记录和图片。日记页会自动更新。
-          </p>
+          <Connection
+            tokens={s.tokens}
+            agentScript={s.agentScript}
+            refresh={refresh}
+          />
           {s.receipts.length > 0 ? (
             <>
               <strong>最近的同步回执</strong>
@@ -41,55 +57,6 @@ export default function Settings() {
           ) : (
             <small>尚未收到智能体写入</small>
           )}
-          {!key && (
-            <button
-              className="green"
-              onClick={async () => {
-                const auth = await api("tokens", {
-                  name: "对话助手",
-                  days: 30,
-                  scopes: [
-                    "journal:write",
-                    "media:write",
-                    "journal:correct",
-                    "journal:read-summary",
-                  ],
-                });
-                show(auth.token);
-                await refresh();
-              }}
-            >
-              授权对话助手 · 30 天
-            </button>
-          )}
-          <small>
-            可写入、上传、修正自身记录并读回写入日的摘要。不能删除、导出或读取原图。授权后仍需在智能体端完成连接。
-          </small>
-          {key && (
-            <>
-              <strong>仅显示一次，请保存在智能体的密钥管理器</strong>
-              <code>{key}</code>
-              <button onClick={() => show("")}>隐藏</button>
-            </>
-          )}
-          {s.tokens
-            .filter((t: any) => !t.revoked && t.expires > Date.now())
-            .map((t: any) => (
-              <div className="between" key={t.id}>
-                <span>
-                  {t.name} · {new Date(t.expires).toLocaleDateString()} 到期
-                </span>
-                <button
-                  onClick={async () => {
-                    await api("tokens/" + t.id, {}, "DELETE");
-                    show("");
-                    await refresh();
-                  }}
-                >
-                  撤销
-                </button>
-              </div>
-            ))}
         </article>
         {s.characters.length > 0 && (
           <article className="paper">

@@ -1,3 +1,4 @@
+import { autumn } from "./autumn.mjs";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { writeFile } from "node:fs/promises";
@@ -20,7 +21,7 @@ const digest = (b) => createHash("sha256").update(b).digest("hex");
 test("isolated local production server", async (t) => {
   const dir = await mkdtemp(join(tmpdir(), "df-check-"));
   const child = spawn(process.execPath, ["scripts/local.mjs"], {
-    env: { ...process.env, DAYFOLIO_HOME: dir, PORT: port },
+    env: { ...process.env, DAYFOLIO_DEMO: "1", DAYFOLIO_HOME: dir, PORT: port },
     stdio: "inherit",
   });
   t.after(async () => {
@@ -91,6 +92,16 @@ test("isolated local production server", async (t) => {
     });
     agent = { authorization: "Bearer " + auth.token };
     tokenId = auth.id;
+    await get("connection", {}, 401);
+    await get("connection", owner, 403);
+    const grant = await get("connection", agent);
+    assert.equal(grant.grant_id, auth.id);
+    assert.deepEqual(Object.keys(grant).sort(), [
+      "expires",
+      "grant_id",
+      "scopes",
+    ]);
+    assert.equal((await get(path)).revision, 0);
     await get(path, agent, 403);
     await get(path + "/summary", agent, 403);
     await get("export", agent, 403);
@@ -113,6 +124,24 @@ test("isolated local production server", async (t) => {
       await req("goals", base, agent, 403);
     },
   );
+  await t.test("concurrent named grants and revocation", async () => {
+    const issue = () =>
+      fetch(base + "tokens", {
+        method: "POST",
+        headers: { ...owner, origin, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: "race",
+          unique_name: true,
+          days: 1,
+          scopes: ["journal:write"],
+        }),
+      });
+    const replies = await Promise.all([issue(), issue()]);
+    assert.deepEqual(replies.map((r) => r.status).sort(), [200, 409]);
+    const grant = await replies.find((r) => r.ok).json();
+    await req("tokens/" + grant.id, {}, owner, 200, "DELETE");
+    await get("connection", { authorization: "Bearer " + grant.token }, 401);
+  });
   const e = {
     journal_date: day,
     source_system: "test",
@@ -136,6 +165,7 @@ test("isolated local production server", async (t) => {
           Array.from({ length: 4 }, () => write(e, key)),
         );
       eventId = items[0].event_id;
+      assert.equal((await get(path)).events[0].received_at, undefined);
       assert.equal(new Set(items.map((x) => x.event_id)).size, 1);
       assert.equal((await write(e)).deduplicated, true);
       await write({ ...e, raw_text: randomUUID() }, key, 409);
@@ -316,6 +346,9 @@ test("isolated local production server", async (t) => {
             assert(!res.isError, res.content[0].text);
             return JSON.parse(res.content[0].text);
           };
+          const probe = await invoke("check_connection", {});
+          assert.equal(probe.grant_id, auth.id);
+          assert.ok(probe.scopes.includes("journal:write"));
           const input = {
             message_id: randomUUID(),
             journal_date: day,
@@ -353,6 +386,7 @@ test("isolated local production server", async (t) => {
               .media.includes(image.media_id),
           );
           const summary = await invoke("check_day", { journal_date: day });
+          assert.match(summary.comic_brief, /成年男性/);
           assert.equal(summary.events.length, 1);
           await invoke("write_review", {
             journal_date: day,
@@ -418,8 +452,29 @@ test("isolated local production server", async (t) => {
           await page.getByLabel("日历").click();
           await page.keyboard.press("Escape");
         }
+        assert.equal(await page.locator(".sync").innerText(), "已同步");
         await page.getByLabel("个人菜单").click();
         await page.getByText("设置 · 目标与连接").click();
+        await page.locator("#connection").waitFor();
+        assert.equal(await page.locator(".sync").count(), 0);
+        const issue = page.getByText("授权对话助手 · 30 天", { exact: true });
+        const before = (await get("settings")).tokens.length;
+        await issue.click();
+        await page.getByText("已保存，隐藏密钥").click();
+        await page.locator(".grant").filter({ hasText: "对话助手" }).waitFor();
+        assert.equal(await issue.count(), 0);
+        await page.reload();
+        await page.locator("#connection").waitFor();
+        assert.equal(await issue.count(), 0);
+        assert.equal((await get("settings")).tokens.length, before + 1);
+        await page.getByText("连接另一位助手或更换密钥").click();
+        await page.getByLabel("新的授权名称").fill("对话助手");
+        assert.ok(await page.getByText("创建新授权 · 30 天").isDisabled());
+        await page.getByText("首次连接怎么配置？").click();
+        assert.equal(
+          await page.evaluate(() => document.documentElement.scrollWidth),
+          320,
+        );
         await page.getByText("自定义", { exact: true }).click();
         await page.getByLabel("持续天数").fill("14");
         await page.getByLabel("体重目标值").fill("60");
@@ -437,6 +492,7 @@ test("isolated local production server", async (t) => {
         );
         await page.getByText("趋势", { exact: true }).click();
         await page.locator(".charts").waitFor();
+        assert.equal(await page.locator(".sync").count(), 0);
         assert.equal(
           await page.evaluate(() => document.documentElement.scrollWidth),
           320,
@@ -445,5 +501,8 @@ test("isolated local production server", async (t) => {
         await browser.close();
       }
     },
+  );
+  await t.test("21 events, four images, comics and goals", () =>
+    autumn({ req, get, origin, password }),
   );
 });
