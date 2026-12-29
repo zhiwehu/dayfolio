@@ -247,9 +247,10 @@ nav button.active:after {
 }
 
 .spread {
-  grid-template-columns: minmax(0, 35fr) minmax(0, 60fr);
-  gap: 5%;
+  grid-template-columns: minmax(0, 40fr) minmax(0, 56fr);
+  gap: 4%;
   margin-block: 36px;
+  align-items: start;
 }
 .issue {
   border: 0;
@@ -2628,43 +2629,53 @@ dialog {
   color: var(--dim);
   margin-top: 5px;
 }
-.comic-chapter-nav {
-  margin-top: 8px;
-  color: var(--dim);
+/* Keep the daily reflection alongside the comic, not on a second page. */
+.opening {
+  padding-top: 14px;
+}
+.opening .cover-note {
+  position: relative;
+  top: auto;
+  padding: 19px 20px 15px;
+  margin-top: 22px;
+  line-height: 1.65;
+}
+.cover-note .mail {
+  width: 58px;
+  top: -10px;
+  right: 12px;
+}
+.cover-note .letter-date {
+  margin-bottom: 6px;
+  font-size: 12px;
+}
+.cover-note h2 {
+  font-size: 18px;
+}
+.cover-note h4 {
+  margin-top: 12px;
   font-size: 13px;
 }
-.comic-chapter-nav summary {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 8px 4px;
-  color: var(--green);
-  cursor: pointer;
+.opening .cover-note p {
+  margin: 5px 0 12px;
+  font-size: 14px;
+  line-height: 1.7;
 }
-.comic-chapter-nav summary:after {
-  content: "＋";
+.columns {
+  grid-template-columns: minmax(0, 1fr);
 }
-.comic-chapter-nav[open] summary:after {
-  content: "－";
-}
-.comic-chapter-buttons {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  padding: 1px 0 4px;
-}
-.comic-chapter-buttons button {
-  color: var(--green);
-  background: var(--paper);
-  border: 1px solid var(--line);
-  border-radius: 13px;
-  font-size: 13px;
-  min-height: 42px;
-  padding-inline: 10px;
-}
-.comic-chapter-buttons button[aria-pressed="true"] {
-  background: var(--wash);
-  border-color: var(--green);
+@media (max-width: 810px) {
+  .opening {
+    padding-top: 0;
+  }
+  .opening .cover-note {
+    order: 6;
+    margin-top: 10px;
+    padding: 15px 16px 12px;
+  }
+  .opening-pending {
+    order: 5;
+  }
 }
 
 /* A short, calm pairing checklist rather than an oversized refresh panel. */
