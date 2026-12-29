@@ -1083,6 +1083,26 @@ test("isolated local production server", async (t) => {
           null,
         );
         await issue.click();
+        await page.getByLabel("给助手起个名字").fill("示例助手");
+        await page
+          .locator("form.pairing-guide")
+          .getByRole("button", { name: "复制连接文字", exact: true })
+          .click();
+        const waitPanel = page.locator(".pairing-waiting");
+        await waitPanel.waitFor();
+        assert.equal(await page.locator(".connection-example").count(), 0);
+        await waitPanel.getByText("助手说无法连接？").click();
+        assert.match(await waitPanel.innerText(), /不必生成连接码/);
+        for (const width of [320, 390, 1440]) {
+          await page.setViewportSize({ width, height: 844 });
+          assert.equal(
+            await page.evaluate(() => document.documentElement.scrollWidth),
+            width,
+          );
+        }
+        await page.setViewportSize({ width: 320, height: 844 });
+        await waitPanel.getByRole("button", { name: "返回" }).click();
+        await issue.click();
         await page.getByLabel("给助手起个名字").fill("对话助手");
         await page.getByText("助手无法自动连接？").click();
         const receipt = page.waitForResponse(
