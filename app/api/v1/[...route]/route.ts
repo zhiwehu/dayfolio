@@ -1,5 +1,10 @@
 import { journalView } from "../../../../lib/journal-view";
 import { NextRequest, NextResponse } from "next/server";
+import {
+  canRestore,
+  parseBackup,
+  importLimit,
+} from "../../../../lib/backup-restore";
 import { fullBackupManifest } from "../../../../lib/full-backup";
 import { randomBytes, randomUUID as uuid } from "node:crypto";
 import sharp from "sharp";
@@ -32,6 +37,7 @@ import {
   session,
   read,
   put,
+  putRestoredMedia,
   remove,
   max,
   accessURL,
@@ -49,6 +55,10 @@ const scopes = [
 const text = z.string().max(6000),
   rev = z.number().int().nonnegative();
 const rate = new Map<string, number>();
+const restoreTickets = new Map<
+  string,
+  { session: string; sha256: string; expires: number }
+>();
 async function handle(r: NextRequest) {
   const request_id = uuid();
   try {
@@ -75,7 +85,25 @@ async function handle(r: NextRequest) {
       r.headers.get("origin") !== origin
     )
       fail(403, "origin");
+    const importing = p === "backup" && id?.startsWith("import-");
+    const rawImport =
+      importing &&
+      ["backup/import-preview", "backup/import-restore"].includes(path);
+    if (
+      importing &&
+      (!local ||
+        !post ||
+        ![
+          "backup/import-preview",
+          "backup/import-authorize",
+          "backup/import-restore",
+        ].includes(path))
+    )
+      fail(404, "route");
+    if (importing && (bearer || r.headers.get("origin") !== origin))
+      fail(403, "owner_only");
     const sensitive =
+      importing ||
       path === "backup/full" ||
       p === "account" ||
       p === "password-recovery" ||
@@ -91,7 +119,7 @@ async function handle(r: NextRequest) {
       fail(429, "rate");
     if (
       Number(r.headers.get("content-length")) >
-      (method === "PUT" ? max : 512000)
+      (rawImport ? importLimit : method === "PUT" ? max : 512000)
     )
       fail(413, "size");
     const body = async (limit: number) => {
@@ -111,7 +139,7 @@ async function handle(r: NextRequest) {
       return Buffer.concat(parts);
     };
     const input =
-      !get && method !== "PUT"
+      !get && method !== "PUT" && !rawImport
         ? JSON.parse((await body(512000)).toString() || "{}")
         : {};
     // Pairing is only available on an initialized loopback installation.
@@ -162,7 +190,12 @@ async function handle(r: NextRequest) {
         return out;
       });
     }
-    const write = !get && path !== "backup/full" && path !== "pairing/status";
+    const write =
+      !get &&
+      path !== "backup/full" &&
+      path !== "pairing/status" &&
+      path !== "backup/import-authorize" &&
+      path !== "backup/import-preview";
     return await transaction(write, async (b) => {
       const now = Date.now();
       if (path === "pairing/start") {
@@ -311,6 +344,67 @@ async function handle(r: NextRequest) {
           z.string().parse(input.password),
         );
       };
+      if (importing) {
+        allow();
+        for (const [key, ticket] of restoreTickets)
+          if (ticket.expires <= now) restoreTickets.delete(key);
+        if (path === "backup/import-authorize") {
+          if (!canRestore(b)) fail(409, "restore_not_empty");
+          const { sha256, password } = z
+            .strictObject({
+              sha256: z.string().regex(/^[a-f0-9]{64}$/),
+              password: z.string().min(1).max(128),
+              confirm: z.literal(true),
+            })
+            .parse(input);
+          await login("", password);
+          if (restoreTickets.size >= 10) fail(429, "restore_limit");
+          const ticket = secret();
+          restoreTickets.set(hash(ticket), {
+            session: hash(cookie),
+            sha256,
+            expires: now + 5 * 60000,
+          });
+          return json({ ticket });
+        }
+        let ticket:
+          { session: string; sha256: string; expires: number } | undefined;
+        const ticketKey = hash(r.headers.get("x-dayfolio-import-ticket") || "");
+        if (path === "backup/import-restore") {
+          if (!canRestore(b)) fail(409, "restore_not_empty");
+          ticket = restoreTickets.get(ticketKey);
+          if (
+            !ticket ||
+            ticket.session !== hash(cookie) ||
+            ticket.expires <= now
+          )
+            fail(403, "restore_ticket");
+        }
+        const bytes = await body(importLimit);
+        if (ticket && ticket.sha256 !== hash(bytes))
+          fail(422, "restore_integrity");
+        let archive: Awaited<ReturnType<typeof parseBackup>>;
+        try {
+          archive = await parseBackup(bytes);
+        } catch {
+          return fail(422, "restore_integrity");
+        }
+        if (path === "backup/import-preview")
+          return json({ ...archive.summary, can_restore: canRestore(b) });
+        restoreTickets.delete(ticketKey);
+        const created: string[] = [];
+        try {
+          for (const f of archive.files)
+            if (await putRestoredMedia(f.name, f.data)) created.push(f.name);
+          // Retain the destination login session; no source credential is restored.
+          const { tokens, pairings, sessions, ...content } = archive.book;
+          Object.assign(b, content);
+          return json({ ok: true, ...archive.summary });
+        } catch (err) {
+          for (const name of created) await remove(name).catch(() => {});
+          throw err;
+        }
+      }
       if (post && path === "backup/full") {
         await confirm();
         let manifest;
