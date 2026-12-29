@@ -87,6 +87,11 @@ test("isolated local production server", async (t) => {
         ).status,
         403,
       );
+      assert.equal(
+        (await setupPost({ password }, { origin: "http://localhost:" + port }))
+          .status,
+        403,
+      );
       assert.equal((await setupPost({ password: "short" })).status, 400);
       const browser = await chromium.launch();
       try {
@@ -94,7 +99,9 @@ test("isolated local production server", async (t) => {
           viewport: { width: 320, height: 800 },
           serviceWorkers: "block",
         });
-        await page.goto(origin + "/login");
+        await page.goto("http://localhost:" + port + "/login?next=%2Fjournal");
+        await page.waitForURL(origin + "/login?next=%2Fjournal");
+        assert.equal(page.url(), origin + "/login?next=%2Fjournal");
         await page.getByRole("heading", { name: "创建我的私人手账" }).waitFor();
         await page.getByLabel("设置密码", { exact: true }).fill(password);
         await page.getByLabel("确认密码", { exact: true }).fill(randomUUID());

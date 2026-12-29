@@ -3,20 +3,39 @@ import { today, date } from "../../lib/model";
 import Journal from "../journal";
 import {
   local,
+  origin,
   localSetupAvailable,
   cookieName,
   transaction,
   session,
 } from "../../lib/store";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 export const dynamic = "force-dynamic";
 export default async function Page({
   params,
+  searchParams,
 }: {
   params: Promise<{ path?: string[] }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const path = (await params).path || [];
+  // Canonicalize only the ordinary local browser alias. Keep API origin/host checks strict.
+  const canonical = new URL(origin);
+  if (
+    local &&
+    canonical.hostname === "127.0.0.1" &&
+    (await headers()).get("host") ===
+      "localhost" + (canonical.port ? ":" + canonical.port : "")
+  ) {
+    canonical.pathname = "/" + path.map(encodeURIComponent).join("/");
+    for (const [name, values] of Object.entries(await searchParams)) {
+      for (const value of Array.isArray(values) ? values : [values]) {
+        if (value !== undefined) canonical.searchParams.append(name, value);
+      }
+    }
+    redirect(canonical.toString());
+  }
   const key = (await cookies()).get(cookieName)?.value;
   let firstDay;
   const ok =

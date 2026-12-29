@@ -37,7 +37,7 @@ cd dayfolio
 docker compose up --build -d
 ```
 
-打开 [http://127.0.0.1:3000](http://127.0.0.1:3000)。全新安装会显示「创建我的私人手账」，在网页设置并确认自己的登录密码（至少 12 位），无需在终端获取密码。建议保存到密码管理器。以前已经创建的密码继续有效；从备份恢复的非空库如果尚未设置密码，则使用终端专属的随机初始密码（`docker compose exec -T dayfolio node scripts/initial-password.mjs`），防止通过网页重新初始化旧日记。
+打开 [http://127.0.0.1:3000](http://127.0.0.1:3000)（本地浏览器打开 localhost 同样会自动跳转至该地址）。全新安装会显示「创建我的私人手账」，在网页设置并确认自己的登录密码（至少 12 位），无需在终端获取密码。建议保存到密码管理器。以前已经创建的密码继续有效；从备份恢复的非空库如果尚未设置密码，则使用终端专属的随机初始密码（`docker compose exec -T dayfolio node scripts/initial-password.mjs`），防止通过网页重新初始化旧日记。
 
 数据保存在独立的 Docker 命名卷中，容器重启或一般停止不会丢失日记。默认只允许本机访问，并以非 root 用户运行。不要执行 `docker compose down -v`（会删除存储卷）；需要升级时使用 `git pull` 后重新运行 `docker compose up --build -d`。如果 3000 端口已被占用，运行 `DAYFOLIO_PORT=3100 docker compose up --build -d`，并访问对应端口。
 
