@@ -26,7 +26,30 @@
 
 首次验证后，由用户决定在哪些对话中启用自动记录。一个简单的验收例子是用户说「明天准备跑步」时不写入，说「刚跑完 20 分钟」时只记一次 1200 秒有氧运动。同一消息重试不能再加 1200 秒。请仅在隔离库演练。
 
-## 建立连接
+## 本地快速配对（默认）
+
+适用于已授权本机执行的 Grok Bot、Codex、DSH 等；不要求安装宿主机 Node（Docker 版），也不需要手动传递密钥。只运行已安装 Dayfolio 项目附带的工具，不从外部下载执行脚本。
+
+在「个人设置 → 连接智能体 → 连接新智能体」输入独立名称，复制免密接入指令给助手。它在正确的 Compose 项目中执行：
+
+```sh
+docker compose exec -T dayfolio node /app/scripts/connect-agent.mjs start 'Grok Bot'
+# 在 Dayfolio 浏览器窗口，核对助手返回的 8 位配对编号，再点击允许连接；不要让智能体代替你批准。
+docker compose exec -T dayfolio node /app/scripts/connect-agent.mjs finish 'Grok Bot'
+# 后续只核对连接（不读写日记）
+docker compose exec -T dayfolio node /app/scripts/connect-agent.mjs check 'Grok Bot'
+```
+
+非 Docker 版使用仓库中的 `node scripts/connect-agent.mjs`，自定义端口配置本机 `DAYFOLIO_URL`。Docker 根据其 PORT 自动选择本机回环地址。
+
+- start 仅生成 5 分钟待批准请求；客户端生成随机凭据，服务端只存其 SHA256，直到所有者明确批准才授予与原有默认授权相同的四项权限，有效 30 天。拒绝或超时不授予权限。同名有效授权须先由所有者撤销。
+- finish 若仍等待批准，仅返回 pending；批准后只调用 GET /connection，输出授权编号前 8 位、权限和到期日。连接成功不等于用户同意自动记录。
+- 后续可执行 `... connect-agent.mjs api 'Grok Bot' GET connection`；JSON 请求使用 `... api 'Grok Bot' POST events MESSAGE_ID < event.json`，最后一个参数为稳定幂等键。read-summary、review 等路径与 OpenAPI 相同。附件先调用 media/init，再把原始文件通过标准输入交给 `... upload 'Grok Bot' image/png UPLOAD_ID < photo.png`，最后按 API 完成关联。临时上传 ID 和 URL 也不要回显给聊天。
+- 支持 stdio MCP 时，启动同一工具的 `mcp 'Grok Bot'` 子命令；自动注入本地凭据，MCP 标准输出仅用于协议。仅选一种通道同步。
+- HTTP 401 或配对终止时 CLI 停止后续同步并通知用户；MCP 在当前进程停止，重启前检查授权。不要自动切换凭据。重新授权必须由所有者明确撤销旧授权（如存在）后，再运行 `forget 'Grok Bot'` 清理本机旧配置并重新 start。forget 不是服务器撤销。
+- 独立配置保存在 Dayfolio 数据目录的 agent-links（目录 0700、文件 0600），Docker 使用持久卷；不会复制到云端 Vault、日记备份或 Git。可信本机进程/容器管理者具备该设备数据访问能力，不能把 Docker 管理权限当作隔离不受信任助手的安全沙箱。无授权本机桥接的云端助手不能访问回环服务。
+
+## 手动建立连接（HTTPS 或旧客户端兼容）
 
 1. 已接入的助手先调用 check_connection 或携带现有凭据 GET /connection，核对授权编号、权限和到期时间。此接口不读写日记，不返回密钥。首次配置由所有者登录，打开右上角个人设置 → 连接智能体。点击「连接新智能体」，填写助手名称后生成专用密钥。授权有效期 30 天，密钥默认隐藏；复制不含密钥的接入指令给助手，在它的安全凭据输入框填入密钥。隐藏密钥不会撤销授权。MCP、HTTP、连接检查及自动记录指令在「高级设置与接入说明」中。网页创建时使用 unique_name 防止重复提交同名有效授权。为每个写入端单独授权。保存一次性显示的令牌到密钥管理器。API 根地址从设置复制。本机回环地址仅本机进程可用。远程智能体需要已部署的 HTTPS 地址或经用户授权的本机桥接，禁止对公网直接暴露开发服务器。
 2. 默认 journal:write 可写事件、同一令牌有记录日期的复盘和漫画。上传再加 media:write。核验才加 journal:read-summary。摘要包含该日全日指标和自身事件 ID，限自身写入过的日期或所有者指定的一天。需要独立只读令牌时由所有者会话通过 POST /tokens 传入 name、days、scopes 和 summary_dates，scopes 仅包含 journal:read-summary。journal:correct 允许修正本令牌自己的记录。任何令牌均不能删记录、导出或完整备份、看整日原文、取原图、读取角色照片或签发新令牌。完整备份由已登录的所有者重新验证密码后操作，不给智能体长期备份权限。

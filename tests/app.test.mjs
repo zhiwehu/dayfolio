@@ -64,6 +64,16 @@ test("isolated local production server", async (t) => {
   );
   const password = randomUUID();
   await assert.rejects(readFile(join(dir, "password.txt")), { code: "ENOENT" });
+  const blocked = await fetch(base + "pairing/start", {
+    method: "POST",
+    headers: { origin, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      name: "Not initialized",
+      credential_hash: digest(randomUUID()),
+    }),
+  });
+  assert.equal(blocked.status, 409);
+  await assert.rejects(readFile(join(dir, "book.json")), { code: "ENOENT" });
   const setupPost = (body, headers = { origin }) =>
     fetch(base + "setup", {
       method: "POST",
@@ -238,6 +248,123 @@ test("isolated local production server", async (t) => {
     await get(path + "/summary", agent, 403);
     await get("export", agent, 403);
   });
+  await t.test(
+    "local pairing requires explicit owner approval and never returns the token",
+    async () => {
+      const raw = randomUUID() + randomUUID();
+      const credential = { authorization: "Bearer " + raw };
+      const input = { name: "Pairing test", credential_hash: digest(raw) };
+      await req(
+        "pairing/start",
+        input,
+        { origin: "https://invalid.example" },
+        403,
+      );
+      const pending = await req("pairing/start", input, {});
+      assert.equal(pending.status, "pending");
+      assert(!JSON.stringify(pending).includes(raw));
+      const status = await req(
+        "pairing/status",
+        { id: pending.id },
+        credential,
+      );
+      assert.equal(status.status, "pending");
+      await get("connection", credential, 401);
+      await req("pairing/approve", { id: pending.id }, {}, 401);
+      await req("pairing/approve", { id: pending.id }, agent, 403);
+      const list = await get("settings");
+      const candidate = list.pairings.find((p) => p.id === pending.id);
+      assert.equal(candidate.name, "Pairing test");
+      assert(!JSON.stringify(candidate).includes(input.credential_hash));
+      await req("pairing/approve", { id: pending.id }, owner);
+      const approved = await req(
+        "pairing/status",
+        { id: pending.id },
+        credential,
+      );
+      assert.equal(approved.status, "approved");
+      const connected = await get("connection", credential);
+      assert.equal(connected.grant_id, approved.grant_id);
+      await req("pairing/approve", { id: pending.id }, owner, 404);
+      await get(path, credential, 403);
+      await req("tokens/" + connected.grant_id, {}, owner, 200, "DELETE");
+      const stopped = await req(
+        "pairing/status",
+        { id: pending.id },
+        credential,
+        401,
+      );
+      assert.equal(stopped.error.stop_sync, true);
+      assert.equal((await get(path)).revision, 0);
+    },
+  );
+  await t.test(
+    "paired CLI and browser approval require no copied secret",
+    async () => {
+      const run = async (...args) =>
+        JSON.parse(
+          (
+            await promisify(execFile)(
+              process.execPath,
+              ["scripts/connect-agent.mjs", ...args],
+              {
+                env: {
+                  ...process.env,
+                  DAYFOLIO_HOME: dir,
+                  DAYFOLIO_URL: origin,
+                },
+              },
+            )
+          ).stdout,
+        );
+      const name = "Grok Bot synthetic";
+      const start = await run("start", name);
+      assert.equal(start.status, "pending");
+      assert.equal(start.approval_url, origin + "/settings#connection");
+      assert.equal((await run("finish", name)).status, "pending");
+      const list = await get("settings");
+      const pending = list.pairings.find((p) => p.name === name);
+      assert.equal(pending.id.slice(0, 8), start.pairing_id);
+      const browser = await chromium.launch();
+      try {
+        const context = await browser.newContext({
+          viewport: { width: 375, height: 800 },
+          serviceWorkers: "block",
+        });
+        const [cookieName, cookieValue] = owner.cookie.split("=");
+        await context.addCookies([
+          { name: cookieName, value: cookieValue, url: origin },
+        ]);
+        const page = await context.newPage();
+        await page.goto(start.approval_url);
+        const region = page.getByRole("region", { name: "等待确认的连接请求" });
+        await region.getByText(name + " · " + start.pairing_id).waitFor();
+        await region.getByRole("button", { name: "允许连接" }).click();
+        await page.getByText(/已允许连接/).waitFor();
+        assert.equal(
+          await page.evaluate(() => document.documentElement.scrollWidth),
+          375,
+        );
+      } finally {
+        await browser.close();
+      }
+      const finish = await run("finish", name);
+      assert.equal(finish.status, "connected");
+      assert(finish.scopes.includes("journal:write"));
+      const grant = (await get("settings")).tokens.find((t) => t.name === name);
+      assert.equal(grant.id.slice(0, 8), finish.grant_id);
+      const connection = await run("api", name, "GET", "connection");
+      assert.equal(connection.grant_id, grant.id);
+      assert.equal((await get(path)).revision, 0);
+      await req("tokens/" + grant.id, {}, owner, 200, "DELETE");
+      await assert.rejects(
+        run("check", name),
+        (e) => JSON.parse(e.stdout).stop_sync === true,
+      );
+      await assert.rejects(run("check", name), /No active connection/);
+      await run("forget", name);
+    },
+  );
   await t.test(
     "long-term and temporary goals, endpoints inclusive",
     async () => {
@@ -510,6 +637,7 @@ test("isolated local production server", async (t) => {
         ),
       );
       assert.deepEqual(m.book.tokens, []);
+      assert.deepEqual(m.book.pairings, []);
       assert.deepEqual(m.book.sessions, []);
       assert(
         m.book.media.every((x) => !("upload_id" in x) && !("expires" in x)),

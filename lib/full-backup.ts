@@ -58,6 +58,7 @@ export function fullBackupManifest(source: Book) {
     history,
     audit,
     tokens: [],
+    pairings: [],
     sessions: [],
   };
   return {

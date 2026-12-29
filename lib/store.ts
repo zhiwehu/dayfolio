@@ -31,6 +31,7 @@ export const fail = (status: number, code: string): never => {
 const empty = () => ({
   days: {} as Record<string, Day>,
   tokens: [] as any[],
+  pairings: [] as { id: string; name: string; hash: string; expires: number }[],
   sessions: [] as any[],
   requests: {} as Record<string, any>,
   media: [] as any[],
@@ -63,7 +64,7 @@ export async function transaction(
       const file = root + "/book.json";
       const b = await fs
         .readFile(file, "utf8")
-        .then(JSON.parse)
+        .then((raw) => Object.assign(empty(), JSON.parse(raw)))
         .catch((e) => {
           if (e.code === "ENOENT") return empty();
           throw e;

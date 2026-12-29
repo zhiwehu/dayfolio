@@ -15,6 +15,79 @@ paths:
       security: []
       responses:
         '200': {description: "status, api_version and same-origin skill and openapi paths for agent setup"}
+  /pairing/start:
+    post:
+      operationId: startLocalAgentPairing
+      security: []
+      description: Local initialized loopback only, exact origin, no cookies or bearer. The trusted local helper generates a random bearer and sends only its SHA256. Creates a five-minute pending request; no grant until owner approval.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [name, credential_hash]
+              properties:
+                name: {type: string, minLength: 1, maxLength: 60}
+                credential_hash: {type: string, pattern: '^[a-f0-9]{64}$'}
+      responses:
+        '200': {description: Pending request UUID, status and expiry, no credential}
+        default: {$ref: '#/components/responses/Error'}
+  /pairing/status:
+    post:
+      operationId: localAgentPairingStatus
+      security: [{bearer: []}]
+      description: Local helper only. Exact pending credential and UUID; pending or approved status, no diary access. Denied or expired request returns 410; revoked or expired grant returns 401 and stop_sync.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [id]
+              additionalProperties: false
+              properties:
+                id: {type: string, format: uuid}
+      responses:
+        '200': {description: Pending or approved status, approved grant UUID}
+        default: {$ref: '#/components/responses/Error'}
+  /pairing/approve:
+    post:
+      operationId: approveLocalAgentPairing
+      security: [{session: []}]
+      description: Local owner only, same-origin. Approve a matching pending request once, creating the 30-day scoped grant. Never returns a credential.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [id]
+              additionalProperties: false
+              properties:
+                id: {type: string, format: uuid}
+      responses:
+        '200': {description: Approved}
+        default: {$ref: '#/components/responses/Error'}
+  /pairing/deny:
+    post:
+      operationId: denyLocalAgentPairing
+      security: [{session: []}]
+      description: Local owner only, same-origin. Remove a pending request without creating a grant.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [id]
+              additionalProperties: false
+              properties:
+                id: {type: string, format: uuid}
+      responses:
+        '200': {description: Denied}
+        default: {$ref: '#/components/responses/Error'}
   /connection:
     get:
       operationId: checkConnection

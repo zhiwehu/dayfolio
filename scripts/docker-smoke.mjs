@@ -68,6 +68,34 @@ const settings = await (await req("settings", undefined, owner)).json();
 assert.equal(settings.local, true);
 assert.equal(settings.agentContainer, true);
 assert.equal(settings.agentScript, undefined);
+const helper = (...args) =>
+  JSON.parse(
+    compose(
+      "exec",
+      "-T",
+      "dayfolio",
+      "node",
+      "/app/scripts/connect-agent.mjs",
+      ...args,
+    ),
+  );
+const profile = "Docker pairing smoke";
+const pending = helper("start", profile);
+assert.equal(pending.status, "pending");
+assert.equal(pending.approval_url, origin + "/settings#connection");
+assert.equal(helper("finish", profile).status, "pending");
+const pendingList = await (await req("settings", undefined, owner)).json();
+const requestId = pendingList.pairings.find((p) => p.name === profile).id;
+assert.equal(requestId.slice(0, 8), pending.pairing_id);
+await req("pairing/approve", { id: requestId }, owner);
+const paired = helper("finish", profile);
+assert.equal(paired.status, "connected");
+const pairedGrant = helper("api", profile, "GET", "connection");
+assert.equal(pairedGrant.grant_id.slice(0, 8), paired.grant_id);
+assert.equal(
+  (await (await req("days/" + day, undefined, owner)).json()).events.length,
+  0,
+);
 const grant = await (
   await req(
     "tokens",
@@ -105,6 +133,19 @@ const replacementLogin = await req("login", { password: pwd });
 const replacementOwner = {
   cookie: replacementLogin.headers.get("set-cookie").split(";")[0],
 };
+assert.equal(helper("check", profile).status, "connected");
+const revoke = await fetch(origin + "/api/v1/tokens/" + pairedGrant.grant_id, {
+  method: "DELETE",
+  headers: { origin, ...replacementOwner, "Content-Type": "application/json" },
+  body: "{}",
+});
+assert.equal(revoke.status, 200);
+assert.throws(
+  () => helper("check", profile),
+  (e) => JSON.parse(e.stdout).stop_sync === true,
+);
+assert.throws(() => helper("check", profile), /No active connection/);
+helper("forget", profile);
 const restored = await (
   await req("days/" + day, undefined, replacementOwner)
 ).json();

@@ -24,6 +24,7 @@ import {
   fail,
   login,
   initializeLocalPassword,
+  localSetupAvailable,
   changeAccount,
   verifyEmailChange,
   requestPasswordRecovery,
@@ -78,7 +79,8 @@ async function handle(r: NextRequest) {
       path === "backup/full" ||
       p === "account" ||
       p === "password-recovery" ||
-      path === "setup";
+      path === "setup" ||
+      p === "pairing";
     const k =
       Math.floor(Date.now() / 60000) +
       ":" +
@@ -112,6 +114,12 @@ async function handle(r: NextRequest) {
       !get && method !== "PUT"
         ? JSON.parse((await body(512000)).toString() || "{}")
         : {};
+    // Pairing is only available on an initialized loopback installation.
+    // The agent generates the bearer locally; the server stores only its hash.
+    if (p === "pairing") {
+      if (!local || !post) fail(404, "route");
+      if (await localSetupAvailable()) fail(409, "not_initialized");
+    }
     // First setup exists only on the local loopback deployment.
     if (path === "setup") {
       if (!local || !post) fail(404, "route");
@@ -154,8 +162,66 @@ async function handle(r: NextRequest) {
         return out;
       });
     }
-    return await transaction(!get && path !== "backup/full", async (b) => {
+    const write = !get && path !== "backup/full" && path !== "pairing/status";
+    return await transaction(write, async (b) => {
       const now = Date.now();
+      if (path === "pairing/start") {
+        if (bearer || cookie || r.headers.get("origin") !== origin)
+          fail(403, "origin");
+        const data = z
+          .strictObject({
+            name: z.string().trim().min(1).max(60),
+            credential_hash: z.string().regex(/^[a-f0-9]{64}$/),
+          })
+          .parse(input);
+        b.pairings = b.pairings.filter((p) => p.expires > now);
+        if (
+          b.tokens.some(
+            (t) =>
+              t.hash === data.credential_hash ||
+              (!t.revoked && t.expires > now && t.name.trim() === data.name),
+          )
+        )
+          fail(409, "active_grant");
+        const old = b.pairings.find((p) => p.hash === data.credential_hash);
+        if (old) {
+          if (old.name !== data.name) fail(409, "pairing_conflict");
+          return json({
+            id: old.id,
+            status: "pending",
+            expires: old.expires,
+          });
+        }
+        if (b.pairings.length >= 10) fail(429, "pairing_limit");
+        const pending = {
+          id: uuid(),
+          name: data.name,
+          hash: data.credential_hash,
+          expires: now + 5 * 60000,
+        };
+        b.pairings.push(pending);
+        return json({
+          id: pending.id,
+          status: "pending",
+          expires: pending.expires,
+        });
+      }
+      if (path === "pairing/status") {
+        const { id } = z.strictObject({ id: z.uuid() }).parse(input);
+        if (!bearer?.startsWith("Bearer ") || cookie) fail(403, "agent_only");
+        const digest = hash(bearer!.slice(7));
+        const grant = b.tokens.find(
+          (t) => t.pairing_id === id && t.hash === digest,
+        );
+        if (grant?.revoked) fail(401, "grant_revoked");
+        if (grant && grant.expires <= now) fail(401, "grant_expired");
+        if (grant) return json({ status: "approved", grant_id: grant.id });
+        const pending = b.pairings.find(
+          (p) => p.id === id && p.hash === digest && p.expires > now,
+        );
+        if (!pending) fail(410, "pairing_ended");
+        return json({ status: "pending" });
+      }
       if (post && (path === "login" || path === "setup")) {
         const { email, password } =
           path === "setup"
@@ -352,6 +418,38 @@ async function handle(r: NextRequest) {
             }),
         );
       };
+      if (path === "pairing/approve" || path === "pairing/deny") {
+        allow(); // an authenticated owner session only; never an agent grant
+        const { id } = z.strictObject({ id: z.uuid() }).parse(input);
+        const pending =
+          b.pairings.find((p) => p.id === id && p.expires > now) ??
+          fail(404, "pairing_ended");
+        if (path === "pairing/approve") {
+          if (
+            b.tokens.some(
+              (t) =>
+                t.hash === pending.hash ||
+                (!t.revoked &&
+                  t.expires > now &&
+                  t.name.trim() === pending.name),
+            )
+          )
+            fail(409, "active_grant");
+          b.tokens.push({
+            id: uuid(),
+            pairing_id: pending.id,
+            name: pending.name,
+            hash: pending.hash,
+            scopes: [...scopes],
+            summary_dates: [],
+            days: 30,
+            expires: now + 30 * 86400000,
+            revoked: false,
+          });
+        }
+        b.pairings = b.pairings.filter((p) => p.id !== id && p.expires > now);
+        return json({ ok: true });
+      }
       if (path === "settings" && get) {
         allow();
         return json({
@@ -368,6 +466,11 @@ async function handle(r: NextRequest) {
             .filter((x) => x.count || x.pending)
             .slice(-5)
             .reverse(),
+          pairings: local
+            ? b.pairings
+                .filter((p) => p.expires > now)
+                .map(({ hash, ...p }) => p)
+            : [],
           tokens: b.tokens.map(({ hash, ...t }) => t),
           characters: b.characters,
           goals: b.goals,

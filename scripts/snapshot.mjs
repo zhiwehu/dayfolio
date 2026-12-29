@@ -38,7 +38,8 @@ export async function restore(root, destination) {
     !Array.isArray(verified.tokens) ||
     verified.tokens.length ||
     !Array.isArray(verified.sessions) ||
-    verified.sessions.length
+    verified.sessions.length ||
+    verified.pairings?.length
   )
     throw Error("snapshot contains credentials");
   const dest = resolve(destination);
@@ -81,7 +82,8 @@ export async function snapshot(base, load) {
     !book.days ||
     !Array.isArray(book.media) ||
     book.tokens?.length ||
-    book.sessions?.length
+    book.sessions?.length ||
+    book.pairings?.length
   )
     throw Error("schema");
   const json = JSON.stringify(book);
@@ -170,6 +172,7 @@ async function main() {
       await fs.readFile(join(source, "book.json"), "utf8"),
     );
     book.tokens = [];
+    book.pairings = [];
     book.sessions = [];
     const name = await snapshot(base, async (file) =>
       file ? fs.readFile(join(source, file)) : book,
