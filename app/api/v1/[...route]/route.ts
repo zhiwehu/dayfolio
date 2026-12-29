@@ -551,6 +551,10 @@ async function handle(r: NextRequest) {
           email: identity?.email,
           pendingEmail: identity?.pending,
           agentContainer: local && process.env.DAYFOLIO_CONTAINER === "1",
+          agentConnectTool:
+            local && process.env.DAYFOLIO_DESKTOP_HELPER
+              ? process.env.DAYFOLIO_DESKTOP_HELPER
+              : undefined,
           agentScript:
             local && process.env.DAYFOLIO_CONTAINER !== "1"
               ? process.cwd() + "/scripts/agent.mjs"

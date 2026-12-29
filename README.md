@@ -146,7 +146,7 @@ npm test
 
 Use an isolated `DAYFOLIO_HOME` outside the repository for development and testing. Tests use synthetic data. Please never commit passwords, real journal entries, photos, connection codes or temporary download links.
 
-The desktop packaging source is available on the [macOS development branch](https://github.com/zhiwehu/dayfolio/tree/dot/macos-desktop-poc). The main branch contains the local/hosted web application.
+The main branch contains the shared local/hosted web application and [macOS desktop packaging source](desktop/macos/README.md).
 
 ## License
 

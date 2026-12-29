@@ -144,7 +144,7 @@ npm test
 
 开发和测试请将 `DAYFOLIO_HOME` 指向仓库之外的独立空目录，使用合成数据。请勿提交真实日记、照片、密码、连接码或临时下载链接。
 
-[macOS 客户端打包源码](https://github.com/zhiwehu/dayfolio/tree/dot/macos-desktop-poc)位于独立开发分支；主分支是本地和线上 Web 应用。
+主分支包含本地、线上 Web 应用及 [macOS 客户端打包源码](desktop/macos/README.md)。
 
 ## 许可证
 

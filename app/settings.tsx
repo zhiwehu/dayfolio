@@ -74,6 +74,7 @@ export default function Settings({
             local={s.local}
             agentScript={s.agentScript}
             agentContainer={s.agentContainer}
+            agentConnectTool={s.agentConnectTool}
             refresh={refresh}
           />
           {s.receipts.length > 0 && (
