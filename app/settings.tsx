@@ -112,7 +112,7 @@ export default function Settings({
         )}
         <FullBackup local={s.local} />
         <form
-          className="paper"
+          className="paper journal-export"
           onSubmit={async (e) => {
             e.preventDefault();
             const f = new FormData(e.currentTarget);

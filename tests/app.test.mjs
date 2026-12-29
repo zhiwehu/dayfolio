@@ -695,6 +695,40 @@ test("isolated local production server", async (t) => {
           await page.locator(".target-sheet input[type=date]").count(),
           0,
         );
+        assert.deepEqual(
+          await page
+            .locator(".target-grid .target-value small")
+            .allTextContents(),
+          ["kg", "mL/天", "小时/天", "分钟/天", "次/天", "分钟/天"],
+        );
+        for (const width of [320, 390, 1440]) {
+          await page.setViewportSize({ width, height: 844 });
+          const form = page.locator(".journal-export");
+          await form.getByLabel("开始日期").fill(day);
+          await form.getByLabel("结束日期").fill(day);
+          const layout = await form.evaluate((el) => {
+            const panel = el.getBoundingClientRect();
+            return [...el.querySelectorAll('input[type="date"]')].map(
+              (input) => {
+                const label = input.closest("label").getBoundingClientRect();
+                const rect = input.getBoundingClientRect();
+                return (
+                  rect.width > 0 &&
+                  rect.left >= label.left - 1 &&
+                  rect.right <= label.right + 1 &&
+                  rect.right <= panel.right + 1 &&
+                  rect.right <= document.documentElement.clientWidth
+                );
+              },
+            );
+          });
+          assert.deepEqual(
+            layout,
+            [true, true],
+            "export dates must fit at " + width,
+          );
+        }
+        await page.setViewportSize({ width: 320, height: 844 });
         await page.getByLabel("冥想目标值").fill("15");
         await page.getByLabel("体重目标值").fill("60");
         await page.getByText("保存目标").click();

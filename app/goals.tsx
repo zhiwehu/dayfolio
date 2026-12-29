@@ -13,11 +13,11 @@ import { api } from "./journal";
 
 const kinds = [
   ["weight", "体重", "kg", 1, Scale],
-  ["water", "饮水", "mL", 1, Droplets],
-  ["sleep", "睡眠", "小时", 3600, Moon],
-  ["aerobic", "有氧运动", "分钟", 60, Footprints],
-  ["strength", "力量训练", "次", 1, Dumbbell],
-  ["meditation", "冥想", "分钟", 60, Flower2],
+  ["water", "饮水", "mL/天", 1, Droplets],
+  ["sleep", "睡眠", "小时/天", 3600, Moon],
+  ["aerobic", "有氧运动", "分钟/天", 60, Footprints],
+  ["strength", "力量训练", "次/天", 1, Dumbbell],
+  ["meditation", "冥想", "分钟/天", 60, Flower2],
 ] as const;
 type Values = Record<string, number>;
 export default function Goals({
