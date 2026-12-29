@@ -2762,3 +2762,48 @@ dialog {
     gap: 7px;
   }
 }
+
+.backup-import summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.backup-import summary svg {
+  width: 17px;
+  height: 17px;
+  flex: none;
+  color: var(--green);
+}
+.backup-import-body,
+.backup-import-body form {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  padding: 8px 0;
+}
+.backup-import-body input {
+  min-width: 0;
+  width: 100%;
+  max-width: 100%;
+}
+.backup-preview {
+  display: grid;
+  gap: 6px;
+  background: var(--wash);
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  padding: 12px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.backup-preview strong {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.backup-preview svg {
+  width: 16px;
+  height: 16px;
+  color: var(--green);
+  flex: none;
+}
