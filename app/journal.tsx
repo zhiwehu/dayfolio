@@ -55,6 +55,7 @@ import Landscape from "./landscape";
 import Trends from "./trends";
 import Settings from "./settings";
 import PageLoad from "./pageload";
+import Recovery from "./recovery";
 export async function api(
   url: string,
   data?: any,
@@ -404,9 +405,16 @@ export function Modal({
 function Login({ local }: { local: boolean }) {
   const [busy, setBusy] = state(false);
   const [changed, notify] = state(false);
+  const [recover, setRecover] = state(false);
   effect(() => {
     if (new URLSearchParams(location.search).has("changed")) notify(true);
   }, []);
+  if (recover && !local)
+    return (
+      <div className="login">
+        <Recovery onBack={() => setRecover(false)} />
+      </div>
+    );
   return (
     <div className="login">
       <form
@@ -458,6 +466,15 @@ function Login({ local }: { local: boolean }) {
           <LockKeyhole />
           {busy ? "正在打开…" : "登录"}
         </button>
+        {!local && (
+          <button
+            type="button"
+            className="recovery-link"
+            onClick={() => setRecover(true)}
+          >
+            忘记密码？
+          </button>
+        )}
         <small>
           {local ? "本地独立存储 · 仅限本人访问" : "私人手账 · 仅限本人访问"}
         </small>

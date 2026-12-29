@@ -93,6 +93,22 @@ test("isolated local production server", async (t) => {
   const get = (url, h = owner, status) => req(url, undefined, h, status);
   await t.test("authentication, CSRF, anonymous and empty day", async () => {
     await get(path, {}, 401);
+    await req(
+      "password-recovery/request",
+      { email: "owner@example.org" },
+      {},
+      404,
+    );
+    await req(
+      "password-recovery/complete",
+      {
+        email: "owner@example.org",
+        code: "22222222",
+        password: randomUUID(),
+      },
+      {},
+      404,
+    );
     await req("login", { password: randomUUID() }, {}, 401);
     await req("login", { password });
     await req(

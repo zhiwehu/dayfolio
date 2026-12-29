@@ -1441,3 +1441,40 @@ dialog {
   min-width: 0;
   text-align: left;
 }
+
+.login .recovery-form {
+  transform: none;
+  gap: 12px;
+  text-align: left;
+}
+.recovery-form h2,
+.recovery-form p {
+  margin: 0;
+}
+.recovery-form label {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+}
+.recovery-form input {
+  font-size: 16px;
+}
+.recovery-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+}
+.recovery-link {
+  min-height: 44px;
+  color: var(--green);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  justify-content: center;
+}
+.recovery-notice {
+  overflow-wrap: anywhere;
+  background: var(--wash);
+  padding: 10px;
+  border-radius: 10px;
+}

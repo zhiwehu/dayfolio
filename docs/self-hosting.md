@@ -26,7 +26,7 @@ npm run local
 
 1. 在 Supabase Authentication → Sign In / Providers → Email 开启 **Confirm email** 和 **Secure email change**，保持两边都需要确认。建议验证码长度设为 8 位。验证时效和发送频率由 Supabase 控制。
 2. 在 Authentication → Emails → SMTP Settings 配置能向两边投递的[自定义 SMTP](https://supabase.com/docs/guides/auth/auth-smtp)。默认邮件服务仅限项目团队成员。凭据只填在提供方控制台。
-3. 在 Emails → Change email address 使用下方[验证码模板](https://supabase.com/docs/guides/auth/auth-email-templates)，主题填「Dayfolio · 更换登录邮箱」。保留 `{{ .Token }}`，删除确认链接。不要更改登录、注册或找回密码的模板。
+3. 在 Emails → Change email address 使用下方[验证码模板](https://supabase.com/docs/guides/auth/auth-email-templates)，主题填「Dayfolio · 更换登录邮箱」。保留 `{{ .Token }}`，删除确认链接。不要更改登录、注册模板。找回密码使用下文独立的验证码模板。
 
 ```html
 <h2>Dayfolio · 更换登录邮箱</h2>
@@ -36,6 +36,12 @@ npm run local
 ```
 
 在独立测试项目中使用两个受控地址验证。确认一边后应继续使用旧邮箱，另一边完成后手账会退出登录。刷新页面后可从「修改邮箱」继续验证剩余地址。过期时可重新输入当前密码申请发送，以最新邮件为准。旧版链接模板不会自动变成验证码。
+
+### 找回密码（云端）
+
+在 Authentication → Emails → Reset password 设置主题「Dayfolio · 重置登录密码」，正文包含一次性验证码 `{{ .Token }}`，而非确认链接。说明「在 Dayfolio 找回密码页面输入验证码，自行设置新密码。非本人操作请忽略，不要转发验证码」。此模板仅用于密码重置，不改变更换邮箱双验证、登录或注册流程。使用已验证的自定义 SMTP。
+
+登录页「忘记密码」使用当前绑定邮箱申请验证码，提交邮箱、验证码和新密码；Supabase 验证 recovery OTP，服务端核对固定所有者 UUID 和邮箱后才更新密码。验证码、密码和恢复会话不进入日志、账本、Git 或浏览器存储；不创建临时登录授权，旧 Dayfolio 浏览器会话被清除，智能体授权及手账数据不变。仅云端启用，限制同源并禁止智能体 bearer；请求采用通用回复，Supabase 自身限频仍适用。用户本人必须保存新密码。
 
 日记日期栏的下载按钮导出当前日期和选中的漫画版本。浏览器将页面绘制为高清图片并打包进 A4 PDF，文字不可选取。文件含个人信息，图片按版面缩放，保留原始文件请使用完整备份。
 

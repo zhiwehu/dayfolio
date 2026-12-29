@@ -25,6 +25,8 @@ import {
   login,
   changeAccount,
   verifyEmailChange,
+  requestPasswordRecovery,
+  completePasswordRecovery,
   session,
   read,
   put,
@@ -71,7 +73,8 @@ async function handle(r: NextRequest) {
       r.headers.get("origin") !== origin
     )
       fail(403, "origin");
-    const sensitive = path === "backup/full" || p === "account";
+    const sensitive =
+      path === "backup/full" || p === "account" || p === "password-recovery";
     const k =
       Math.floor(Date.now() / 60000) +
       ":" +
@@ -105,6 +108,43 @@ async function handle(r: NextRequest) {
       !get && method !== "PUT"
         ? JSON.parse((await body(512000)).toString() || "{}")
         : {};
+    // Password recovery is deliberately public but same-origin only, never agent-authenticated.
+    if (p === "password-recovery") {
+      if (
+        !post ||
+        local ||
+        !["password-recovery/request", "password-recovery/complete"].includes(
+          path,
+        )
+      )
+        fail(404, "route");
+      if (bearer || r.headers.get("origin") !== origin) fail(403, "origin");
+      if (path === "password-recovery/request") {
+        const { email } = z
+          .strictObject({ email: z.email().max(254) })
+          .parse(input);
+        await requestPasswordRecovery(email);
+        return json({ ok: true });
+      }
+      const { email, code, password } = z
+        .strictObject({
+          email: z.email().max(254),
+          code: z.string().regex(/^[0-9]{6,10}$/),
+          password: z
+            .string()
+            .min(12)
+            .max(128)
+            .refine((v) => v === v.trim()),
+        })
+        .parse(input);
+      return await transaction(true, async (b) => {
+        await completePasswordRecovery(email, code, password);
+        b.sessions = [];
+        const out = json({ ok: true });
+        out.cookies.delete(cookieName);
+        return out;
+      });
+    }
     return await transaction(!get && path !== "backup/full", async (b) => {
       const now = Date.now();
       if (post && path === "login") {

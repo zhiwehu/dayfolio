@@ -17,11 +17,30 @@ test("cloud account changes reauthenticate the owner and keep email confirmation
     NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "synthetic",
   });
   let user = { id, email },
-    updates = [];
+    updates = [],
+    recoveries = [],
+    signedOut = 0;
   t.mock.method(globalThis, "fetch", async (url, opts) => {
     const target = new URL(url);
     assert.equal(target.hostname, "example.invalid");
-    const body = JSON.parse(opts.body);
+    const body = opts.body ? JSON.parse(opts.body) : {};
+    if (target.pathname === "/auth/v1/recover") {
+      recoveries.push(body.email);
+      assert.equal(
+        target.searchParams.get("redirect_to"),
+        "https://example.org/login",
+      );
+      return Response.json({});
+    }
+    if (target.pathname === "/auth/v1/logout") {
+      assert.equal(target.searchParams.get("scope"), "global");
+      assert.equal(
+        new Headers(opts.headers).get("authorization"),
+        "Bearer synthetic",
+      );
+      signedOut++;
+      return new Response(null, { status: 204 });
+    }
     if (target.pathname === "/auth/v1/token") {
       assert.deepEqual(body, {
         email,
@@ -37,6 +56,20 @@ test("cloud account changes reauthenticate the owner and keep email confirmation
       });
     }
     if (target.pathname === "/auth/v1/verify") {
+      if (body.type === "recovery") {
+        if (body.token !== "22222222")
+          return Response.json(
+            { message: "expired", code: "otp_expired" },
+            { status: 403 },
+          );
+        return Response.json({
+          user,
+          access_token: "synthetic",
+          refresh_token: "unused",
+          expires_in: 3600,
+          token_type: "bearer",
+        });
+      }
       assert.equal(body.type, "email_change");
       if (body.token === "01234567") {
         assert.equal(body.email, email);
@@ -72,7 +105,12 @@ test("cloud account changes reauthenticate the owner and keep email confirmation
     );
     return Response.json({ ...user, new_email: body.email });
   });
-  const { changeAccount, verifyEmailChange } = await import("../lib/store.ts");
+  const {
+    changeAccount,
+    verifyEmailChange,
+    requestPasswordRecovery,
+    completePasswordRecovery,
+  } = await import("../lib/store.ts");
   assert.equal(await changeAccount(email, current, { email: newEmail }), true);
   const identity = { email, pending: newEmail };
   await assert.rejects(
@@ -106,4 +144,25 @@ test("cloud account changes reauthenticate the owner and keep email confirmation
     { email: newEmail },
     { password, current_password: current },
   ]);
+  await requestPasswordRecovery(email);
+  await requestPasswordRecovery("unknown@example.org");
+  assert.deepEqual(recoveries, [email, "unknown@example.org"]);
+  const replacement = randomUUID();
+  await assert.rejects(
+    completePasswordRecovery(email, "22222222", replacement),
+    /invalid_recovery_code/,
+  );
+  user = { id, email };
+  await assert.rejects(
+    completePasswordRecovery(email, "99999999", replacement),
+    /invalid_recovery_code/,
+  );
+  await assert.rejects(
+    completePasswordRecovery("wrong@example.org", "22222222", replacement),
+    /invalid_recovery_code/,
+  );
+  assert.equal(updates.length, 2);
+  await completePasswordRecovery(email, "22222222", replacement);
+  assert.deepEqual(updates.at(-1), { password: replacement });
+  assert.equal(signedOut, 1);
 });

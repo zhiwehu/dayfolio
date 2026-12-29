@@ -233,6 +233,45 @@ export async function verifyEmailChange(
     return fail(409, "email_change_stale");
   return false;
 }
+// Recovery uses the provider's purpose-bound one-time code, never a service key.
+export async function requestPasswordRecovery(email: string) {
+  if (local || !owner) return fail(404, "route");
+  const { error } = await auth().auth.resetPasswordForEmail(email, {
+    redirectTo: origin + "/login",
+  });
+  if (error?.status === 429) fail(429, "rate");
+  if (error?.status && error.status >= 500) fail(503, "unavailable");
+  // Deliberately give the same response whether an address exists or not.
+}
+export async function completePasswordRecovery(
+  email: string,
+  code: string,
+  password: string,
+) {
+  if (local || !owner) return fail(404, "route");
+  const client = auth();
+  const { data, error } = await client.auth.verifyOtp({
+    type: "recovery",
+    email,
+    token: code,
+  });
+  if (error?.status === 429) fail(429, "rate");
+  if (error?.status && error.status >= 500) fail(503, "unavailable");
+  if (
+    error ||
+    !data.session ||
+    data.user?.id !== owner ||
+    data.user.email?.toLowerCase() !== email.toLowerCase()
+  )
+    return fail(400, "invalid_recovery_code");
+  const updated = await client.auth.updateUser({ password });
+  if (updated.error?.status === 429) fail(429, "rate");
+  if (updated.error || updated.data.user?.id !== owner)
+    return fail(400, "recovery_update_failed");
+  // Revocation of Dayfolio browser sessions is handled transactionally by the route.
+  // Also revoke the provider refresh sessions, without returning recovery credentials.
+  await client.auth.signOut({ scope: "global" }).catch(() => undefined);
+}
 const bucket = env.R2_BUCKET_NAME;
 function client() {
   return new S3Client({
