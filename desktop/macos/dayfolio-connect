@@ -1,0 +1,7 @@
+#!/bin/sh
+# This app-owned helper grants no Docker or arbitrary filesystem access.
+# It uses the existing Dayfolio scoped API and the explicitly approved grant.
+set -eu
+resources="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+export DAYFOLIO_HOME="${HOME}/Library/Application Support/Dayfolio Desktop"
+exec "$resources/bin/node" "$resources/app/scripts/connect-agent.mjs" "$@"

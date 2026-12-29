@@ -56,6 +56,7 @@ export default function Connection({
   local,
   agentScript,
   agentContainer,
+  agentConnectTool,
   refresh,
 }: {
   tokens: Grant[];
@@ -63,6 +64,7 @@ export default function Connection({
   local: boolean;
   agentScript?: string;
   agentContainer?: boolean;
+  agentConnectTool?: string;
   refresh: () => Promise<void>;
 }) {
   const service = location.origin;
@@ -94,17 +96,19 @@ export default function Connection({
     `Dayfolio 通知：我已${t.revoked ? "撤销" : "停止使用已到期的"} ${t.name} 的授权（编号 ${t.id.slice(0, 8)}，站点 ${service}）。如果你的当前连接匹配这个编号，请立即停止自动记录、复盘、媒体上传和重试，移除该旧连接的凭据配置，并告知我尚未同步的内容；不要换用其他密钥补写。只有我明确重新授权并验证新连接后才恢复。此通知不包含密钥，也不影响其他有效授权。`;
   const quote = (value: string) => "'" + value.replaceAll("'", "'\"'\"'") + "'";
   const quickPrompt = (label: string) => {
-    const command = agentContainer
-      ? "docker compose exec -T dayfolio node /app/scripts/connect-agent.mjs"
-      : "DAYFOLIO_URL=" +
-        quote(service) +
-        " node " +
-        quote(
-          agentScript?.replace(/agent\.mjs$/, "connect-agent.mjs") ||
-            "scripts/connect-agent.mjs",
-        );
+    const command = agentConnectTool
+      ? "DAYFOLIO_URL=" + quote(service) + " " + quote(agentConnectTool)
+      : agentContainer
+        ? "docker compose exec -T dayfolio node /app/scripts/connect-agent.mjs"
+        : "DAYFOLIO_URL=" +
+          quote(service) +
+          " node " +
+          quote(
+            agentScript?.replace(/agent\.mjs$/, "connect-agent.mjs") ||
+              "scripts/connect-agent.mjs",
+          );
     const alias = quote(label);
-    return `请连接或更新我的 Dayfolio 本地私人健康手账（${service}），助手名称：${label}。先确认已有授权的本机执行能力且可访问 /api/v1/health；云端无本机桥接时直接说明不能连接，不开放端口。读取 ${skill} 获取最新规则。如果已经为同一站点和助手配置过安全凭据，先核验现有连接，成功即保留，不重复授权。如果我明确选择了手动连接并生成新的连接码，请用已授权的本机安全凭据输入方式保存它（不要把码发到聊天或云端），并验证该连接；否则在本机 Dayfolio 项目目录（Docker 版确认正确的 Compose 项目）执行 ${command} connect ${alias}。若返回 pending，打开本机授权页面或告诉我地址，核对配对编号前 8 位，等待我在手账里允许连接，再执行同一条 ${command} connect ${alias}；返回 connected 后即完成。不要索要、读取或回显密钥，不要在连接检查时读写日记。若现有授权已撤销、过期或命令要求重新授权，停止同步与重试并告诉我，不得自动忘记连接、更换凭据或重新配对；只有我明确重新授权后再按指南操作。后续使用 ${command} api ${alias} METHOD PATH（JSON 从标准输入传入，写入时把幂等键作为 PATH 之后的参数；附件按指南使用 upload）或 ${command} mcp ${alias}；已有手动连接则保留原通道。连接正常后只报告授权编号、权限、到期日；已开启自动记录时保留原设置，未开启时询问我是否开启。自动记录开启后，按指南记录我已发生的生活事实和截图，自动对照每日目标，按我要求的时间或对话结束时复盘；不重复写入，不记录计划与假设。若工具不兼容，请说明，不能绕过批准。`;
+    return `请连接或更新我的 Dayfolio 本地私人健康手账（${service}），助手名称：${label}。先确认已有授权的本机执行能力且可访问 /api/v1/health；云端无本机桥接时直接说明不能连接，不开放端口。读取 ${skill} 获取最新规则。如果已经为同一站点和助手配置过安全凭据，先核验现有连接，成功即保留，不重复授权。如果我明确选择了手动连接并生成新的连接码，请用已授权的本机安全凭据输入方式保存它（不要把码发到聊天或云端），并验证该连接；否则使用 Dayfolio 提供的本机连接工具（Docker 版确认正确的 Compose 项目）执行 ${command} connect ${alias}。若返回 pending，打开本机授权页面或告诉我地址，核对配对编号前 8 位，等待我在手账里允许连接，再执行同一条 ${command} connect ${alias}；返回 connected 后即完成。不要索要、读取或回显密钥，不要在连接检查时读写日记。若现有授权已撤销、过期或命令要求重新授权，停止同步与重试并告诉我，不得自动忘记连接、更换凭据或重新配对；只有我明确重新授权后再按指南操作。后续使用 ${command} api ${alias} METHOD PATH（JSON 从标准输入传入，写入时把幂等键作为 PATH 之后的参数；附件按指南使用 upload）或 ${command} mcp ${alias}；已有手动连接则保留原通道。连接正常后只报告授权编号、权限、到期日；已开启自动记录时保留原设置，未开启时询问我是否开启。自动记录开启后，按指南记录我已发生的生活事实和截图，自动对照每日目标，按我要求的时间或对话结束时复盘；不重复写入，不记录计划与假设。若工具不兼容，请说明，不能绕过批准。`;
   };
   const connectionPrompt = (label: string) =>
     local ? quickPrompt(label) : manualPrompt(label);

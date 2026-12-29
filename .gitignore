@@ -38,3 +38,13 @@ private/
 !Dockerfile
 !compose.yaml
 !.dockerignore
+
+# Desktop release build artifacts
+dist/macos/
+!.github/workflows/macos-desktop-poc.yml
+!desktop/macos/DayfolioLauncher.swift
+!desktop/macos/Info.plist
+!desktop/macos/build.sh
+!desktop/macos/smoke.sh
+!desktop/macos/dayfolio-connect
+!desktop/macos/README.md

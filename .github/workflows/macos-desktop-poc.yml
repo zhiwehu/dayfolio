@@ -1,0 +1,24 @@
+name: macOS desktop prototype
+on:
+  workflow_dispatch:
+  push:
+    branches: ["dot/macos-desktop-poc"]
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.22.3
+          cache: npm
+      - run: bash desktop/macos/build.sh "$RUNNER_TEMP/dayfolio-poc"
+      - run: bash desktop/macos/smoke.sh "$RUNNER_TEMP/dayfolio-poc/Dayfolio.app"
+      - run: ditto -c -k --sequesterRsrc --keepParent "$RUNNER_TEMP/dayfolio-poc/Dayfolio.app" "$RUNNER_TEMP/Dayfolio-macos-arm64-PROTOTYPE.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Dayfolio-macos-arm64-PROTOTYPE
+          path: ${{ runner.temp }}/Dayfolio-macos-arm64-PROTOTYPE.zip
+          retention-days: 7
