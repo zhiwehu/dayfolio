@@ -318,10 +318,10 @@ test("isolated local production server", async (t) => {
           ).stdout,
         );
       const name = "Grok Bot synthetic";
-      const start = await run("start", name);
+      const start = await run("connect", name);
       assert.equal(start.status, "pending");
       assert.equal(start.approval_url, origin + "/settings#connection");
-      assert.equal((await run("finish", name)).status, "pending");
+      assert.equal((await run("connect", name)).status, "pending");
       const list = await get("settings");
       const pending = list.pairings.find((p) => p.name === name);
       assert.equal(pending.id.slice(0, 8), start.pairing_id);
@@ -348,20 +348,21 @@ test("isolated local production server", async (t) => {
       } finally {
         await browser.close();
       }
-      const finish = await run("finish", name);
+      const finish = await run("connect", name);
       assert.equal(finish.status, "connected");
       assert(finish.scopes.includes("journal:write"));
       const grant = (await get("settings")).tokens.find((t) => t.name === name);
       assert.equal(grant.id.slice(0, 8), finish.grant_id);
+      assert.equal((await run("connect", name)).grant_id, finish.grant_id);
       const connection = await run("api", name, "GET", "connection");
       assert.equal(connection.grant_id, grant.id);
       assert.equal((await get(path)).revision, 0);
       await req("tokens/" + grant.id, {}, owner, 200, "DELETE");
       await assert.rejects(
-        run("check", name),
+        run("connect", name),
         (e) => JSON.parse(e.stdout).stop_sync === true,
       );
-      await assert.rejects(run("check", name), /No active connection/);
+      await assert.rejects(run("connect", name), /No active connection/);
       await run("forget", name);
     },
   );
@@ -899,11 +900,14 @@ test("isolated local production server", async (t) => {
         });
         security.setDefaultTimeout(5000);
         await security.context().addCookies(await page.context().cookies());
+        let noviceGrant;
         await security.route("**/api/v1/settings", async (route) => {
           const original = await route.fetch();
+          const data = await original.json();
           await route.fulfill({
             json: {
-              ...(await original.json()),
+              ...data,
+              tokens: noviceGrant ? [...data.tokens, noviceGrant] : data.tokens,
               local: false,
               email: "old@example.org",
             },
@@ -923,6 +927,73 @@ test("isolated local production server", async (t) => {
             : route.fulfill({ json: { pending: side === "current" } });
         });
         await security.goto(origin + "/settings");
+        const novice = security.locator("#connection");
+        await novice.waitFor();
+        assert.match(await novice.innerText(), /边聊边记，不用填表/);
+        assert.doesNotMatch(
+          await novice.innerText(),
+          /HTTPS|MCP|HTTP API|localhost/,
+        );
+        await security.route("**/api/v1/tokens", (route) => {
+          assert.equal(route.request().method(), "POST");
+          assert.equal(route.request().postDataJSON().name, "入门助手");
+          noviceGrant = {
+            id: randomUUID(),
+            name: "入门助手",
+            revoked: false,
+            expires: Date.now() + 86400000,
+            scopes: ["journal:write"],
+          };
+          return route.fulfill({
+            json: { id: noviceGrant.id, token: "synthetic-connection-token" },
+          });
+        });
+        await novice.getByRole("button", { name: "连接新助手" }).click();
+        await novice.getByLabel("给助手起个名字").fill("入门助手");
+        await novice.getByRole("button", { name: "开始连接" }).click();
+        await novice
+          .locator(".pairing-guide")
+          .getByRole("button", { name: "复制连接文字" })
+          .waitFor();
+        assert(
+          await novice.getByRole("button", { name: "复制连接码" }).isVisible(),
+        );
+        assert.doesNotMatch(
+          await novice.innerText(),
+          /synthetic-connection-token|HTTPS|MCP|HTTP API|localhost/,
+        );
+        await security
+          .context()
+          .grantPermissions(["clipboard-read", "clipboard-write"]);
+        await novice
+          .locator(".pairing-guide")
+          .getByRole("button", { name: "复制连接文字" })
+          .click();
+        const firstPrompt = await security.evaluate(() =>
+          navigator.clipboard.readText(),
+        );
+        assert.match(firstPrompt, /连接或更新/);
+        assert.match(firstPrompt, /自动对照每日目标/);
+        assert.doesNotMatch(firstPrompt, /synthetic-connection-token/);
+        await novice.getByText("已完成，收起连接码").click();
+        await novice
+          .locator(".grant")
+          .filter({ hasText: "入门助手" })
+          .getByRole("button", { name: "复制连接文字" })
+          .click();
+        assert.equal(
+          await security.evaluate(() => navigator.clipboard.readText()),
+          firstPrompt,
+        );
+
+        for (const width of [320, 390, 430, 1440]) {
+          await security.setViewportSize({ width, height: 844 });
+          assert.equal(
+            await security.evaluate(() => document.documentElement.scrollWidth),
+            width,
+          );
+        }
+        await security.setViewportSize({ width: 320, height: 800 });
         await security.getByRole("button", { name: "修改邮箱" }).click();
         await security.getByLabel("当前密码").fill(randomUUID());
         await security
@@ -980,22 +1051,26 @@ test("isolated local production server", async (t) => {
         await security.getByRole("button", { name: "验证新邮箱" }).click();
         await security.waitForURL(origin + "/login?changed=email");
         await security.close();
-        const issue = page.getByRole("button", { name: "连接新智能体" });
+        const issue = page.getByRole("button", { name: "连接新助手" });
         const before = (await get("settings")).tokens.length;
         assert.equal(
           await page.locator(".connection-advanced").getAttribute("open"),
           null,
         );
         await issue.click();
-        await page.getByLabel("智能体名称").fill("对话助手");
+        await page.getByLabel("给助手起个名字").fill("对话助手");
+        await page.getByText("助手无法自动连接？").click();
         const receipt = page.waitForResponse(
           (r) =>
             r.url().endsWith("/api/v1/tokens") &&
             r.request().method() === "POST",
         );
-        await page.getByRole("button", { name: "生成连接密钥" }).click();
+        await page.getByRole("button", { name: "使用连接码" }).click();
         const newlyIssued = await (await receipt).json();
-        await page.getByRole("button", { name: "复制接入指令" }).waitFor();
+        await page
+          .locator(".pairing-guide")
+          .getByRole("button", { name: "复制连接文字" })
+          .waitFor();
         assert(
           !(await page.locator("#connection").innerText()).includes(
             newlyIssued.token,
@@ -1020,7 +1095,7 @@ test("isolated local production server", async (t) => {
           );
         }
         await page.setViewportSize({ width: 320, height: 844 });
-        await page.getByText("已保存，隐藏密钥").click();
+        await page.getByText("已完成，收起连接码").click();
         await page.locator(".grant").filter({ hasText: "对话助手" }).waitFor();
         await page.reload();
         await page.locator("#connection").waitFor();
@@ -1028,18 +1103,20 @@ test("isolated local production server", async (t) => {
         assert.equal((await get("settings")).tokens.length, before + 1);
         assert.equal(await page.locator(".pair-key").count(), 0);
         await issue.click();
-        await page.getByLabel("智能体名称").fill("对话助手");
+        await page.getByLabel("给助手起个名字").fill("对话助手");
+        await page.getByText("助手无法自动连接？").click();
         assert.ok(
-          await page.getByRole("button", { name: "生成连接密钥" }).isDisabled(),
+          await page.getByRole("button", { name: "使用连接码" }).isDisabled(),
         );
         await page.getByRole("button", { name: "取消", exact: true }).click();
-        assert(
-          await page.getByText("本机 Node 版", { exact: true }).isVisible(),
+        assert.doesNotMatch(
+          await page.locator("#connection").innerText(),
+          /HTTPS|HTTP API|MCP|本机 Node/,
         );
         page.once("dialog", (dialog) => dialog.accept());
         await page
           .getByRole("button", {
-            name: "撤销 对话助手 " + newlyIssued.id.slice(0, 8),
+            name: "断开 对话助手 " + newlyIssued.id.slice(0, 8),
           })
           .click();
         await page.getByRole("region", { name: "撤销授权通知" }).waitFor();
@@ -1060,17 +1137,16 @@ test("isolated local production server", async (t) => {
         await page.getByRole("button", { name: "关闭提示" }).click();
         await page.reload();
         await page.locator("#connection").waitFor();
-        await page.locator(".grant-history summary").click();
+        assert.equal(await page.locator(".grant-history").count(), 0);
+        assert.equal(await page.locator(".inactive-grant").count(), 0);
+        await page.getByText("连接遇到问题？", { exact: true }).click();
         assert(
-          await page
-            .locator(".inactive-grant")
-            .filter({ hasText: "对话助手" })
-            .getByRole("button", { name: "复制失效通知" })
-            .isVisible(),
+          await page.getByText("开发者接入说明", { exact: true }).isVisible(),
         );
-        await page.locator(".grant-history summary").click();
-        await page.getByText("高级设置与接入说明").click();
-        await page.getByText("本地 MCP / HTTP API 配置").click();
+        assert.doesNotMatch(
+          await page.locator("#connection").innerText(),
+          /HTTPS|HTTP API|MCP|自动记录与目标对照/,
+        );
         assert.equal(
           await page.evaluate(() => document.documentElement.scrollWidth),
           320,
@@ -1126,12 +1202,9 @@ test("isolated local production server", async (t) => {
         assert.equal(settings.currentGoals.meditation, 900);
         assert.equal(settings.goals.at(-1).until, undefined);
         assert.equal(settings.goals.at(-1).date, day);
-        await page.getByText("自动记录与目标对照", { exact: true }).click();
-        await page.getByText("复制自动记录指令").waitFor();
-        assert.ok(
-          (await page.locator(".routine .guide p").innerText()).includes(
-            origin + "/skill.md",
-          ),
+        assert.equal(
+          await page.getByText("自动记录与目标对照", { exact: true }).count(),
+          0,
         );
         // Download a real browser-generated backup archive and verify every file.
         const backup = page.locator(".full-backup");

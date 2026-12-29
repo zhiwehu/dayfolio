@@ -77,11 +77,11 @@ export default function Settings({
           />
           {s.receipts.length > 0 && (
             <details className="connection-receipts">
-              <summary>最近同步记录 · {s.receipts.length} 天</summary>
+              <summary>最近记录 · {s.receipts.length} 天</summary>
               {s.receipts.map((r: any) => (
                 <small key={r.date}>
-                  {r.date} · 已接收 {r.count} 条{" "}
-                  {r.pending ? " · " + r.pending + " 个附件待重试" : ""}
+                  {r.date} · 收到 {r.count} 条记录{" "}
+                  {r.pending ? " · " + r.pending + " 张图片尚待同步" : ""}
                 </small>
               ))}
             </details>

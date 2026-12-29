@@ -168,9 +168,7 @@ export default function FullBackup({ local }: { local: boolean }) {
     >
       <h2>完整备份</h2>
       <small>
-        保存整册日记、修订历史、原图、缩略图与 SHA-256
-        校验清单。排除登录会话及授权令牌。ZIP
-        包含私人资料，请存放在加密目录；不包含尚未完成的上传。
+        把所有已保存的日记和原始照片下载到自己的设备。备份不包含登录密码或助手连接码，请妥善保管。
       </small>
       {!local && (
         <label>

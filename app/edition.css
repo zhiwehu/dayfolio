@@ -2217,3 +2217,102 @@ dialog {
   background: #fae3da;
   color: #903820;
 }
+
+/* A friendly first impression, with setup details only on demand. */
+.connection-welcome {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr);
+  align-items: start;
+  gap: 12px;
+  padding: 15px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--wash);
+}
+.connection-welcome-icon {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 16px;
+  background: var(--paper);
+  color: var(--green);
+}
+.connection-welcome-icon svg {
+  width: 25px;
+  height: 25px;
+}
+.connection-welcome strong {
+  font-size: 16px;
+}
+.connection-welcome p {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: var(--dim);
+  line-height: 1.55;
+}
+.connection-example {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: 6px;
+  font-size: 12px;
+}
+.connection-example span {
+  justify-self: start;
+  max-width: 100%;
+  border-radius: 12px 12px 12px 4px;
+  background: var(--paper);
+  padding: 7px 11px;
+}
+.connection-example span + span {
+  justify-self: end;
+  background: #d6e8d4;
+  border-radius: 12px 12px 4px 12px;
+  color: #28513f;
+}
+.connection .grant-info {
+  margin: 2px 0;
+}
+.connection .grant-info summary {
+  padding: 4px 0;
+  font-size: 12px;
+  color: var(--dim);
+}
+.connection .grant-info small {
+  overflow-wrap: anywhere;
+}
+.connection .grant-history summary,
+.connection .connection-advanced summary {
+  padding-inline: 10px;
+}
+.connection .manual-connect summary {
+  font-size: 12px;
+}
+@media (max-width: 380px) {
+  .connection-welcome {
+    grid-template-columns: 34px minmax(0, 1fr);
+    gap: 8px;
+    padding: 12px;
+  }
+  .connection-welcome-icon {
+    width: 34px;
+    height: 34px;
+    border-radius: 12px;
+  }
+  .connection-welcome-icon svg {
+    width: 20px;
+    height: 20px;
+  }
+}
+
+.connection .grant-reconnect {
+  margin-top: 6px;
+}
+.connection .grant-reconnect .copy-action button {
+  padding: 7px 10px;
+  min-height: 34px;
+  font-size: 12px;
+}
+.connection .grant-reconnect-hint {
+  padding-bottom: 8px;
+}

@@ -14,7 +14,7 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
-const [command, name, method, path, idempotency] = process.argv.slice(2);
+let [command, name, method, path, idempotency] = process.argv.slice(2);
 const base = new URL(
   process.env.DAYFOLIO_URL ||
     "http://127.0.0.1:" + (process.env.PORT || "3000"),
@@ -94,6 +94,9 @@ async function call(
   }
   return result;
 }
+// One entry point for initial pairing, completion and subsequent checks.
+// A stopped grant must never be silently replaced.
+if (command === "connect") command = state ? "check" : "start";
 try {
   if (command === "start") {
     if (state?.stopped || state?.active)
