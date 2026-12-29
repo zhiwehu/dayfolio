@@ -2,6 +2,14 @@
 
 个人单用户 PWA。按天浏览生活漫画、照片、事件、健康快照和复盘，独立查看跨日趋势。通过已授权的对话智能体记录。日记页只负责阅读，收到新事件后自动刷新。源码没有日记、测试库、人物照片或默认密码。
 
+## 当前运行架构
+
+- **生产环境**：Vercel 运行 Next.js；Supabase Auth 负责所有者登录，受限 PostgreSQL 角色保存手账元数据；Cloudflare R2 私有桶保存原图和缩略图。生产域名以部署配置的 `APP_ORIGIN` 为准。未授权请求无法访问日记或媒体。
+- **本地环境**：Mac 回环服务使用独立 `~/.dayfolio` 私人目录。历史数据已通过一次性私密迁移导入生产；事件及媒体 ID 保留，原图与缩略图在服务端逐字节校验，本地副本完整保留。生产与本机是两个独立存储，不自动双向同步。
+- **智能体接入**：Dot 已通过专属授权验证远程 HTTPS `/api/v1/connection`，不依赖 Mac 在线。客户端可选 HTTP 或本机运行的 stdio MCP 桥接。每个客户端单独授权，不与本地 token 混用。
+- **备份状态**：保留迁移前本机完整副本及经校验的无授权密钥本地快照。长期自动备份接口尚未启用；生产数据不会自动回到 Mac。本 README 说明现有手动导出和本地恢复能力，不把未来方案当作已实现。
+
+
 ## 本机启动
 
 Node.js 22.22 或兼容版本，npm。无需云账号、模型、云数据库或容器。
@@ -20,9 +28,11 @@ npm run local
 
 ## 记录与连接
 
-头像 → 设置可管理长期和阶段目标、智能体连接和角色授权。支持体重、饮水、睡眠、有氧运动、力量训练、冥想。启动本机 MCP 工具使用 node scripts/agent.mjs，由 MCP 客户端提供密钥。详见 [智能体操作规范](docs/agent.md) 和 [OpenAPI](docs/openapi.yaml)。API 的日期基准为 Asia/Shanghai。角色授权与图片上传分别确认。HEIC 依赖部署机器的 libvips 解码能力，解码失败保留本地原件，不伪装成 JPEG。目标用于自我记录，不做临床评分。
+头像 → 设置可管理长期和阶段目标、智能体连接和角色授权。支持体重、饮水、睡眠、有氧运动、力量训练、冥想。启动 MCP stdio 工具使用 node scripts/agent.mjs，由 MCP 客户端密钥管理器注入 DAYFOLIO_URL（远程 HTTPS origin 或本机回环 origin）和 DAYFOLIO_TOKEN。也可直接使用经授权的 HTTP API。切勿在聊天、URL、Git 或日志中传递令牌。详见 [智能体操作规范](docs/agent.md) 和 [OpenAPI](docs/openapi.yaml)。API 的日期基准为 Asia/Shanghai。角色授权与图片上传分别确认。HEIC 依赖部署机器的 libvips 解码能力，解码失败保留本地原件，不伪装成 JPEG。目标用于自我记录，不做临床评分。
 
-## 备份及恢复
+## 备份及恢复（当前仅手动）
+
+### 所有者逻辑导出（本地或生产）
 
 备份命令默认连接本机 3000 端口并从默认目录读取密码。其他地址由受信任的进程注入 DAYFOLIO_URL、DAYFOLIO_PASSWORD，云端另需 DAYFOLIO_EMAIL。不要把值直接写在命令行。可选 FROM、TO 日期，单日两者相同。保存到新的私密或加密目录。明文导出包含健康资料和角色资料。
 
@@ -33,17 +43,30 @@ node scripts/backup.mjs restore "$BACKUP_DIR" "$NEW_HOME" --confirm
 DAYFOLIO_HOME="$NEW_HOME" PORT=3100 npm run local
 ```
 
-导出包含 journal.json、按日期及区间的 Markdown、清单和按 UUID 命名的原始字节。重跑会核验并跳过已下载文件，内容冲突中止，续传粒度为单文件。恢复只接受本工具生成的可信备份，先检查日期、事件、重复、缺失和哈希，再写入不存在的新目录，重建缩略图。仅恢复当前内容，不带旧令牌、会话、审计或修订历史。删除线上数据不会自动删除备份。任意旧格式先在仓库外转换成协议，逐日核对来源，用脚本预检后发送。没有自动抓取个人聊天的功能。
+导出包含 journal.json、按日期及区间的 Markdown、清单和按 UUID 命名的原始字节。重跑会核验并跳过已下载文件，内容冲突中止，续传粒度为单文件。恢复只接受本工具生成的可信备份，先检查日期、事件、重复、缺失和哈希，再写入不存在的新目录，重建缩略图。仅恢复当前内容，不带旧令牌、会话、审计或修订历史。删除线上数据不会自动删除备份。任意旧格式先在仓库外转换成协议，逐日核对来源，用脚本预检后发送。没有自动抓取个人聊天的功能。逻辑导出不是包含全部修订历史的物理快照。
 
-## 可选云部署
+### 本地完整快照和恢复（原图及缩略图）
+
+先停止本机写入（确保快照期间不会修改账本或媒体），快照目录必须在仓库之外。此模式保留当前账本、修订历史、审计、幂等回执、目标、复盘、漫画、原图和缩略图，排除登录会话与智能体授权令牌。它不连接生产服务器。
+
+```sh
+node scripts/snapshot.mjs local "$DAYFOLIO_HOME" "$BACKUP_ROOT"
+node scripts/snapshot.mjs verify "$SNAPSHOT_DIR"
+node scripts/snapshot.mjs restore "$SNAPSHOT_DIR" "$NEW_HOME"
+DAYFOLIO_HOME="$NEW_HOME" PORT=3100 npm run local
+```
+
+恢复至全新目录后重新生成本地登录密码、重新授权智能体。生产完整定期快照与灾难恢复流程仍需独立设计和确认。勿将备份、原图、密钥或真实日志写入代码仓库。
+
+## 生产部署与重新部署
 
 连接池使用 Supabase 私有根证书时，将 [Supabase 根证书](https://supabase-downloads.s3-ap-southeast-1.amazonaws.com/prod/ssl/prod-ca-2021.crt) 的完整 PEM 文本（保留换行）填入服务端环境变量 `SUPABASE_DB_CA`。未设置时使用系统默认信任链。两种配置均校验证书及主机名。
 
-- 建立独立的 Supabase 测试项目。关闭注册，预建所有者邮箱密码账户。设置 OWNER_AUTH_USER_ID 为该账户 UUID。配置 [Supabase Auth](https://supabase.com/docs/guides/auth/server-side/creating-a-client) 对应项目 URL 和 publishable key。服务端登录后保留 HttpOnly Cookie，每次请求通过 getUser 和 UUID 校验并检查应用会话。会话过期需重登。
+- 重新部署或搭建独立环境时，建立独立的 Supabase 项目。关闭注册，预建所有者邮箱密码账户。设置 OWNER_AUTH_USER_ID 为该账户 UUID。配置 [Supabase Auth](https://supabase.com/docs/guides/auth/server-side/creating-a-client) 对应项目 URL 和 publishable key。服务端登录后保留 HttpOnly Cookie，每次请求通过 getUser 和 UUID 校验并检查应用会话。会话过期需重登。
 - 管理员运行 [迁移](supabase/migrations/001_books.sql)，为 dayfolio_app 安全设置独立随机密码。使用参数化 SQL 向 journal.books 插入一行 owner_id，值为上述 UUID。DATABASE_URL 只使用该受限角色，使用支持证书验证的连接。单独运行 [RLS 正反测试](supabase/tests.sql)。应用每次事务设置 owner 上下文。该数据库角色只能交给可信后端，持有连接串者能自行设置上下文。不要给前端或智能体。
 - 配置 [私有 R2](https://developers.cloudflare.com/r2/api/s3/presigned-urls/)，禁止公开域名，精确来源 CORS 允许 PUT、GET、Content-Type。仅后端配置限定桶的读写密钥。临时对象前缀为所有者 UUID 加 /staging-，可配置仅该前缀一天过期。已签发的 GET 在 60 秒内仍可能有效。服务端图片处理需足够内存。达到 8 GB 时设置页面提醒。
 - Vercel 选用 Next.js，设置 .env.example 中的云端项和 APP_ORIGIN（含 https，无尾斜杠）。不得设置 DAYFOLIO_LOCAL、DAYFOLIO_HOME 或 DAYFOLIO_PASSWORD。预览、生产使用独立库和桶。无数据库配置的生产实例拒绝写入。仅缓存通用图标。先测试未经授权访问、重放、撤销、上传和私桶，验证恢复后再迁移。回滚先停写、保全数据库和原图，再恢复兼容构建。不要将公开仓库接入含生产密钥的未受信任 PR。
-- 当前单用户结构使用按所有者隔离的 JSONB，读写整册并加行锁。限流在进程内，公网上线前需补充边缘限流、日志脱敏和容量监控。数据库与对象存储没有跨服务原子事务，失败时需核查孤立对象。未验证云端前不要导入真实资料。
+- 当前单用户结构使用按所有者隔离的 JSONB，读写整册并加行锁。限流在进程内，公网上线前需补充边缘限流、日志脱敏和容量监控。数据库与对象存储没有跨服务原子事务，失败时需核查孤立对象。新环境未经验证前不要导入真实资料。
 
 ## 验证
 
