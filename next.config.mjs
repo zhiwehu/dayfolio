@@ -2,6 +2,8 @@ export default {
   outputFileTracingRoot: process.cwd(),
   devIndicators: false,
   logging: false,
+  // A signed desktop bundle is immutable. Static route/image cache stays in memory.
+  experimental: { isrFlushToDisk: false },
   serverExternalPackages: ["sharp", "postgres"],
   async headers() {
     return [

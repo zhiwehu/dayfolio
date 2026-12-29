@@ -51,7 +51,8 @@ const comic = z.strictObject({
     .max(6),
 });
 const day = z.strictObject({
-  comic_pending: z.boolean(),
+  // Backups from older journals may predate the comic pending indicator.
+  comic_pending: z.boolean().default(false),
   revision,
   events: z.array(stored),
   comics: z.array(comic),

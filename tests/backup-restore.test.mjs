@@ -157,7 +157,11 @@ test("owner-only browser ZIP restore, exact attachments and nonempty protection"
       ),
     );
   };
-  const archive = makeArchive(book);
+  // A cloud journal migrated before comic_pending was introduced is valid.
+  // Restore the old schema and assert that it is normalized, not rejected.
+  const legacyBook = structuredClone(book);
+  delete legacyBook.days[day].comic_pending;
+  const archive = makeArchive(legacyBook);
   assert.equal(
     (await req("import-preview", archive, { cookie: "" })).status,
     401,
