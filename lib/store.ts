@@ -82,7 +82,9 @@ export async function transaction(
     fail(503, "unconfigured");
   sql ??= postgres(env.DATABASE_URL!, {
     prepare: false,
-    ssl: "verify-full",
+    ssl: env.SUPABASE_DB_CA
+      ? { ca: env.SUPABASE_DB_CA, rejectUnauthorized: true }
+      : "verify-full",
     max: 3,
   });
   return (await sql.begin(async (t) => {
