@@ -66,7 +66,9 @@ export default function Goals({
       <div className="target-heading">
         <div>
           <h2>个人目标</h2>
-          <small>体重作为参考，其余按每天累计。没有记录的项目不作比较。</small>
+          <small>
+            体重作为参考，其余按每天累计。力量训练按动作总次数（不是场次）；没有记录的项目不作比较。
+          </small>
         </div>
         <span className="cat face" aria-hidden="true" />
       </div>

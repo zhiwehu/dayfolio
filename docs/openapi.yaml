@@ -374,7 +374,7 @@ paths:
       operationId: readSummary
       description: journal:read-summary. Only explicitly approved dates or dates with this token's events. Includes goals and goal_progress by metric. Each comparison has actual, target, unit, difference (actual minus target), status (met, below, reference for weight or unrecorded with null actual and difference).
       responses:
-        '200': {description: journal_date, source_revision, review_brief, comic_brief (illustration guidance only, never portrait consent), metrics (aerobic seconds / aerobic_distance_m meters / strength sessions) and own event IDs with revisions}
+        '200': {description: journal_date, source_revision, review_brief, comic_brief (illustration guidance only, never portrait consent), metrics (aerobic seconds / aerobic_distance_m meters / strength reps / strength_sessions sessions) and own event IDs with revisions}
         default: {$ref: '#/components/responses/Error'}
   /days/{date}:
     parameters: [{$ref: '#/components/parameters/date'}]
@@ -458,7 +458,7 @@ paths:
     post:
       operationId: setGoal
       security: [{session: []}]
-      description: Omit date for an ongoing goal starting today in Shanghai. Legacy dates remain inclusive. Up to six distinct goals can be saved atomically. Water in mL, weight in kg, daily aerobic/sleep/meditation in seconds, strength in whole sessions per day. Legacy walking and reading goals remain archived.
+      description: Omit date for an ongoing goal starting today in Shanghai. Legacy dates remain inclusive. Up to six distinct goals can be saved atomically. Water in mL, weight in kg, daily aerobic/sleep/meditation in seconds, strength in total explicit movement repetitions per day; no conversion of sets or sessions. Legacy walking and reading goals remain archived.
       requestBody:
         required: true
         content:
@@ -494,7 +494,7 @@ paths:
       security: [{session: []}]
       parameters: [{$ref: '#/components/parameters/from'}, {$ref: '#/components/parameters/to'}]
       responses:
-        '200': {description: Inclusive rows with aerobic seconds / aerobic_distance_m meters / strength sessions, coverage and reviews}
+        '200': {description: Inclusive rows with aerobic seconds / aerobic_distance_m meters / strength reps / strength_sessions sessions, coverage and reviews}
         default: {$ref: '#/components/responses/Error'}
   /export:
     get:

@@ -21,6 +21,17 @@ export default {
             "; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'",
         }).map(([key, value]) => ({ key, value })),
       },
+      ...["/cat.webp", "/seaside.webp", "/dayfolio.png", "/icon.svg"].map(
+        (source) => ({
+          source,
+          headers: [
+            {
+              key: "Cache-Control",
+              value: "public, max-age=3600, stale-while-revalidate=86400",
+            },
+          ],
+        }),
+      ),
     ];
   },
 };

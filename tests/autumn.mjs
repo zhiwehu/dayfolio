@@ -54,7 +54,7 @@ export async function autumn({ req, get, origin, password }) {
       "17:30",
       "exercise",
       "傍晚做了一组力量训练。",
-      { action, reps: 5 + i * 5 },
+      { action, reps: [15, 20, 30, 40][i] },
     ]),
     ["18:20", "meal", "晚餐煮了一碗面。", { meal: "晚餐" }],
     ["19:35", "life", "整理了书架。"],
@@ -141,7 +141,8 @@ export async function autumn({ req, get, origin, password }) {
   const { metrics, source_revision } = await get(path + "/summary", agent);
   assert.equal(metrics.aerobic, 2400);
   assert.equal(metrics.aerobic_distance_m, 3300);
-  assert.equal(metrics.strength, 1);
+  assert.equal(metrics.strength, 105);
+  assert.equal(metrics.strength_sessions, 1);
   assert.equal(metrics.reading, 2100);
   for (const kind of ["reading", "walking", "walk"])
     await req("goals", { kind, date: day, value: 1 }, undefined, 400);
@@ -153,11 +154,22 @@ export async function autumn({ req, get, origin, password }) {
   );
   for (const [kind, value] of [
     ["aerobic", 1800],
-    ["strength", 1],
+    ["strength", 210],
   ])
     await req("goals", { kind, date: day, value });
   const trend = (await get("trends?from=" + day + "&to=" + day)).rows[0];
-  assert.equal(trend.strength, 1);
+  assert.equal(trend.strength, 105);
+  assert.equal(trend.strength_sessions, 1);
+  assert.deepEqual(
+    (await get(path + "/summary", agent)).goal_progress.strength,
+    {
+      actual: 105,
+      target: 210,
+      unit: "reps",
+      difference: -105,
+      status: "below",
+    },
+  );
   assert.equal(trend.goals.aerobic, 1800);
   // The optional local preview artwork is never part of the repository.
   const art =
@@ -282,6 +294,10 @@ export async function autumn({ req, get, origin, password }) {
       [...new Set(rows.map((x) => x[0])), "22:15"],
     );
     assert.equal(await page.locator(".moment time small").count(), 15);
+    assert.equal(
+      await page.locator(".index-count").innerText(),
+      (await page.locator(".moment").count()) + " 个片段",
+    );
     assert.equal(await page.locator(".evidence img").count(), 4);
     assert.equal(await page.locator(".health details").count(), 0);
     assert.doesNotMatch(await page.locator(".health").innerText(), /阅读|冥想/);

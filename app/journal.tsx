@@ -1,5 +1,6 @@
 "use client";
 import React, { useState as state, useEffect as effect, useRef } from "react";
+import dynamic from "next/dynamic";
 import {
   BookOpen,
   ArrowUp,
@@ -39,9 +40,9 @@ import {
   today,
   shift,
   aggregate,
+  fragmentKey,
   actionTotals,
   displayTime,
-  instant,
   chronological,
   training,
   clock,
@@ -53,10 +54,16 @@ import {
   blank,
 } from "../lib/model";
 import Landscape from "./landscape";
-import Trends from "./trends";
-import Settings from "./settings";
 import PageLoad from "./pageload";
 import Recovery from "./recovery";
+const Trends = dynamic(() => import("./trends"), {
+  ssr: false,
+  loading: () => <PageLoad label="打开趋势" />,
+});
+const Settings = dynamic(() => import("./settings"), {
+  ssr: false,
+  loading: () => <PageLoad label="打开设置" />,
+});
 export async function api(
   url: string,
   data?: any,
@@ -271,9 +278,7 @@ function timeline(events: Entry[], photos: Photo[]) {
     grouped = new Map<string, Row>(),
     linked = new Map<string, Row>();
   for (const e of events) {
-    const key = displayTime(e)
-      ? [instant(e), e.kind, !!e.occurred_at, e.payload.session_id].join("/")
-      : e.id;
+    const key = fragmentKey(e);
     let row = grouped.get(key);
     if (!row) {
       row = { id: e.id, occurred_at: displayTime(e), items: [], images: [] };
@@ -695,7 +700,7 @@ export default function Journal({
       resolved.current = undefined;
       if (!route[1]) history.replaceState({}, "", "/journal/" + d);
     } else void update();
-    const timer = setInterval(update, 10000);
+    const timer = setInterval(update, d === today() ? 10000 : 60000);
     window.addEventListener("focus", update);
     document.addEventListener("visibilitychange", update);
     return () => {
@@ -1071,7 +1076,7 @@ export default function Journal({
                       <p>{review.daily_summary}</p>
                     ) : events.length ? (
                       <p className="opening-record-count">
-                        已记录 {events.length} 个生活片段，今日小记待整理。
+                        已记录 {rows.length} 个生活片段，今日小记待整理。
                       </p>
                     ) : (
                       <p>
@@ -1169,7 +1174,7 @@ export default function Journal({
                         <Clock3 />
                         这一天{" "}
                         <small className="index-count">
-                          {events.length} 条记录
+                          {rows.length} 个片段
                         </small>
                       </h2>
                       {rows.map(({ id, items, images, occurred_at: t }, i) => {

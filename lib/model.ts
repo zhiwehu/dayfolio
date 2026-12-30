@@ -138,6 +138,29 @@ function session(e: Entry) {
         : ["unconfirmed"];
   return JSON.stringify([e.source_system, ...key]);
 }
+// Group one reported workout into a single human-facing fragment while retaining
+// each action as a separate event for evidence, corrections and summaries.
+export function fragmentKey(e: Entry) {
+  if (e.kind === "exercise" && e.payload.session_id)
+    return JSON.stringify([
+      e.source_system,
+      e.kind,
+      "session",
+      e.payload.session_id,
+    ]);
+  if (displayTime(e))
+    return JSON.stringify([
+      e.source_system,
+      e.kind,
+      instant(e),
+      !!e.occurred_at,
+    ]);
+  if (e.source_ref)
+    return JSON.stringify([e.source_system, e.kind, "message", e.source_ref]);
+  return JSON.stringify(["event", e.id]);
+}
+export const fragmentCount = (entries: Entry[]) =>
+  new Set(entries.map(fragmentKey)).size;
 export function actionTotals(entries: Entry[]) {
   const totals: Record<string, number> = Object.create(null);
   for (const { payload } of entries)
@@ -168,7 +191,8 @@ export function aggregate(day: Day) {
     exercise: sum(all("exercise"), "duration_s"),
     aerobic: sum(aerobic, "duration_s"),
     aerobic_distance_m: sum(aerobic, "distance_m"),
-    strength: new Set(strength.map(session)).size || null,
+    strength: sum(strength, "reps"),
+    strength_sessions: new Set(strength.map(session)).size || null,
     walking: sum(
       all("exercise").filter((e) => /步行|散步|walk/i.test(e.payload.action)),
       "duration_s",

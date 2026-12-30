@@ -1,5 +1,5 @@
 import type { Book } from "./store";
-import { blank } from "./model";
+import { blank, fragmentCount } from "./model";
 
 // Only call after authentication. Serialize a single day, never the entire book.
 export function journalView(b: Book, now: number) {
@@ -18,7 +18,7 @@ export function journalView(b: Book, now: number) {
         ),
     ).length;
     return {
-      count: events.length,
+      count: fragmentCount(events),
       pending,
       lastReceived: events
         .flatMap((e) => (e.received_at ? [e.received_at] : []))
@@ -26,20 +26,23 @@ export function journalView(b: Book, now: number) {
         .at(-1),
     };
   };
-  const dates = Object.keys(b.days)
-    .filter((d) => {
-      const a = b.days[d];
-      return (
-        a.events.length ||
-        a.review ||
-        a.comics.length ||
-        b.media.some(
-          (m) =>
-            m.ready && m.kind !== "avatar_reference" && m.dates.includes(d),
-        )
-      );
-    })
-    .sort();
+  let dateCache: string[] | undefined;
+  const getDates = () => {
+    if (dateCache) return dateCache;
+    const mediaDates = new Set<string>();
+    for (const m of b.media)
+      if (m.ready && m.kind !== "avatar_reference")
+        for (const d of m.dates) mediaDates.add(d);
+    dateCache = Object.keys(b.days)
+      .filter((d) => {
+        const a = b.days[d];
+        return (
+          a.events.length || a.review || a.comics.length || mediaDates.has(d)
+        );
+      })
+      .sort();
+    return dateCache;
+  };
   const info = (m: any) => ({
     id: m.id,
     kind: m.kind,
@@ -68,7 +71,7 @@ export function journalView(b: Book, now: number) {
     const a = b.days[selected] || blank();
     return {
       ...a,
-      dates,
+      dates: getDates(),
       journal_date: selected,
       sync: sync(selected),
       agentActive: b.tokens.some(
@@ -86,5 +89,13 @@ export function journalView(b: Book, now: number) {
         .map(info),
     };
   };
-  return { sync, dates, info, goals, dayView };
+  return {
+    sync,
+    get dates() {
+      return getDates();
+    },
+    info,
+    goals,
+    dayView,
+  };
 }
