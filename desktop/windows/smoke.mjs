@@ -6,6 +6,7 @@ import {
   renameSync,
   rmSync,
   writeSync,
+  writeFileSync,
 } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { spawn, spawnSync, execFileSync } from "node:child_process";
@@ -43,58 +44,99 @@ stage("validate isolated account and source artifact");
 assert.equal(process.platform, "win32");
 assert.equal(process.env.GITHUB_ACTIONS, "true");
 assert(process.env.LOCALAPPDATA && process.argv[2]);
-const home = join(process.env.LOCALAPPDATA, "Dayfolio Desktop");
+const installed = process.argv.includes("--installed-msix");
+const family = process.env.DAYFOLIO_MSIX_TEST_FAMILY;
+if (installed) {
+  assert.equal(process.env.RUNNER_ENVIRONMENT, "github-hosted");
+  assert.equal(process.env.DAYFOLIO_MSIX_TEST_NAME, "Dayfolio.DisposableCI");
+  assert(/^Dayfolio\.DisposableCI_[a-z0-9]+$/.test(family));
+}
+const home = installed
+  ? join(process.env.LOCALAPPDATA, "Packages", family, "LocalState", "Dayfolio")
+  : join(process.env.LOCALAPPDATA, "Dayfolio Desktop");
+const aliases = join(process.env.LOCALAPPDATA, "Microsoft", "WindowsApps");
 assert(!existsSync(home), "Refuse to use an existing Windows journal");
 const artifact = resolve(process.argv[2]);
 assert(artifact.includes("测试空间"), "Test spaces and non-ASCII package path");
 // Exercise a byte-identical copy, never modify or run the upload artifact.
-let root = join(dirname(artifact), "Dayfolio 测试副本");
-assert(!existsSync(root), "Smoke package destination already exists");
-stage("fingerprint original package");
-const artifactFingerprint = packageFingerprint(artifact);
-stage("copy package");
-// The actual Windows runner terminates Node inside fs.cpSync for this tree.
-// Use the native copy utility already exercised by the packaging step. The
-// subsequent recursive byte fingerprint remains the authoritative equality check.
-const copied = spawnSync(
-  "robocopy.exe",
-  [
-    artifact,
-    root,
-    "/E",
-    "/XJ",
-    "/R:1",
-    "/W:1",
-    "/NFL",
-    "/NDL",
-    "/NJH",
-    "/NJS",
-    "/NC",
-    "/NS",
-    "/NP",
-  ],
-  {
-    encoding: "utf8",
-    windowsHide: true,
-    timeout: 180000,
-    maxBuffer: 4 * 1024 * 1024,
-  },
-);
-assert(
-  !copied.error,
-  "Native portable package copy failed: " + (copied.error?.code || "unknown"),
-);
-assert(
-  Number.isInteger(copied.status) && copied.status >= 0 && copied.status <= 7,
-  "Native portable package copy failed: " + copied.status,
-);
-stage("fingerprint copied package");
-assert.deepEqual(
-  packageFingerprint(root),
-  artifactFingerprint,
-  "Smoke copy differs from release candidate",
-);
-console.log("Verified complete smoke package copy:", artifactFingerprint);
+let root = installed
+  ? process.env.DAYFOLIO_MSIX_TEST_ROOT
+  : join(dirname(artifact), "Dayfolio 测试副本");
+if (!installed) {
+  assert(!existsSync(root), "Smoke package destination already exists");
+  stage("fingerprint original package");
+  const artifactFingerprint = packageFingerprint(artifact);
+  stage("copy package");
+  // The actual Windows runner terminates Node inside fs.cpSync for this tree.
+  // Use the native copy utility already exercised by the packaging step. The
+  // subsequent recursive byte fingerprint remains the authoritative equality check.
+  const copied = spawnSync(
+    "robocopy.exe",
+    [
+      artifact,
+      root,
+      "/E",
+      "/XJ",
+      "/R:1",
+      "/W:1",
+      "/NFL",
+      "/NDL",
+      "/NJH",
+      "/NJS",
+      "/NC",
+      "/NS",
+      "/NP",
+    ],
+    {
+      encoding: "utf8",
+      windowsHide: true,
+      timeout: 180000,
+      maxBuffer: 4 * 1024 * 1024,
+    },
+  );
+  assert(
+    !copied.error,
+    "Native portable package copy failed: " + (copied.error?.code || "unknown"),
+  );
+  assert(
+    Number.isInteger(copied.status) && copied.status >= 0 && copied.status <= 7,
+    "Native portable package copy failed: " + copied.status,
+  );
+  stage("fingerprint copied package");
+  assert.deepEqual(
+    packageFingerprint(root),
+    artifactFingerprint,
+    "Smoke copy differs from release candidate",
+  );
+  console.log("Verified complete smoke package copy:", artifactFingerprint);
+} else {
+  assert(
+    root.includes("WindowsApps"),
+    "Use installed protected package, not extracted ZIP",
+  );
+  // Windows app execution aliases are APPEXECLINK reparse points, not
+  // ordinary files. Node existsSync follows the target, which can return
+  // false for installed Store aliases. Require registration by enumerating
+  // exact names without following reparse points; then execute the aliases
+  // below and verify actual processes, responses and persistent data.
+  const names = readdirSync(aliases);
+  for (const name of ["dayfolio-journal.exe", "dayfolio-journal-connect.exe"]) {
+    const present = names.some((value) => value.toLowerCase() === name);
+    console.log("Installed alias directory entry", name, present);
+    assert(present, "Installed alias not registered: " + name);
+  }
+}
+// Fingerprint portable candidate in both flows; the installed directory itself
+// is OS-protected and is never mutated by this test.
+const candidateFingerprint = packageFingerprint(artifact);
+const launcherPath = () =>
+  installed
+    ? join(aliases, "dayfolio-journal.exe")
+    : join(root, "Dayfolio.exe");
+const helperPath = () =>
+  installed
+    ? join(aliases, "dayfolio-journal-connect.exe")
+    : join(root, "connect", "dayfolio-connect.exe");
 let child,
   browser,
   origin,
@@ -103,35 +145,27 @@ let child,
   launched = false;
 const marker = join(home, "desktop-running.json");
 const password = randomUUID();
-const day = "2026-01-12";
+const day = installed ? "2026-01-13" : "2026-01-12";
 const profile = "Synthetic 助手 'one'";
 const helper = (...args) =>
   JSON.parse(
-    execFileSync(
-      join(root, "connect", "dayfolio-connect.exe"),
-      ["--url", origin, ...args],
-      {
-        encoding: "utf8",
-        windowsHide: true,
-        timeout: 45000,
-      },
-    ),
+    execFileSync(helperPath(), ["--url", origin, ...args], {
+      encoding: "utf8",
+      windowsHide: true,
+      timeout: 45000,
+    }),
   );
 const helperInput = (args, input) =>
   JSON.parse(
-    execFileSync(
-      join(root, "connect", "dayfolio-connect.exe"),
-      ["--url", origin, ...args],
-      {
-        input,
-        encoding: "utf8",
-        windowsHide: true,
-        timeout: 45000,
-      },
-    ),
+    execFileSync(helperPath(), ["--url", origin, ...args], {
+      input,
+      encoding: "utf8",
+      windowsHide: true,
+      timeout: 45000,
+    }),
   );
 async function launch() {
-  child = spawn(join(root, "Dayfolio.exe"), ["--no-browser"], {
+  child = spawn(launcherPath(), ["--no-browser"], {
     stdio: "ignore",
   });
   launched = true;
@@ -164,6 +198,22 @@ async function launch() {
           .trim()
           .split(/\r?\n/);
         assert.deepEqual([...new Set(ips)], ["127.0.0.1"]);
+        if (installed) {
+          const executable = execFileSync(
+            "powershell.exe",
+            [
+              "-NoProfile",
+              "-NonInteractive",
+              "-Command",
+              "(Get-Process -Id " + servicePid + ").Path",
+            ],
+            { encoding: "utf8", windowsHide: true },
+          ).trim();
+          assert.equal(
+            executable.toLowerCase(),
+            join(root, "runtime", "node.exe").toLowerCase(),
+          );
+        }
         return running;
       }
     }
@@ -202,7 +252,7 @@ async function relocate(source, destination) {
 }
 async function quit() {
   if (!child) return;
-  execFileSync(join(root, "Dayfolio.exe"), ["--quit"], {
+  execFileSync(launcherPath(), ["--quit"], {
     windowsHide: true,
     timeout: 15000,
   });
@@ -267,13 +317,41 @@ try {
   cookie = (await page.context().cookies())
     .map(({ name, value }) => name + "=" + value)
     .join("; ");
+  if (installed) {
+    stage("explicit portable ZIP migration into empty Store journal");
+
+    const imported = readFileSync(process.env.DAYFOLIO_WIN_PORTABLE_TEST_ZIP);
+    // Import the separate portable application's verified synthetic backup,
+    // not a silently shared portable data directory.
+    await page.goto(origin + "/settings#data");
+    const panel = page.locator(".backup-import");
+    await panel.getByText("导入完整手账").click();
+    await panel.locator('input[type="file"]').setInputFiles({
+      name: "portable-synthetic.zip",
+      mimeType: "application/zip",
+      buffer: imported,
+    });
+    await panel.getByText("备份校验通过", { exact: true }).waitFor();
+    await panel.getByRole("button", { name: "恢复手账", exact: true }).click();
+    const restoreDialog = panel.getByRole("dialog");
+    await restoreDialog.getByLabel("当前登录密码").fill(password);
+    const result = page.waitForResponse(
+      (r) =>
+        r.url().endsWith("/backup/import-restore") &&
+        r.request().method() === "POST",
+    );
+    await restoreDialog
+      .getByRole("button", { name: "确认恢复", exact: true })
+      .click();
+    assert.equal((await result).status(), 200);
+    await panel.getByText("恢复成功！手账已保存。").waitFor();
+    assert.equal((await req("days/2026-01-12")).events.length, 1);
+    // Today's new test event uses another date so migrated data remains intact.
+  }
   const settings = await req("settings");
   assert.equal(settings.local, true);
   assert.equal(settings.agentPlatform, "windows");
-  assert.equal(
-    settings.agentConnectTool,
-    join(root, "connect", "dayfolio-connect.exe"),
-  );
+  assert.equal(settings.agentConnectTool, helperPath());
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
   await page.goto(origin + "/settings#connection");
   await page.getByRole("button", { name: "连接新助手", exact: true }).click();
@@ -287,7 +365,7 @@ try {
   assert(
     prompt.includes(
       "& " +
-        quote(join(root, "connect", "dayfolio-connect.exe")) +
+        quote(helperPath()) +
         " --url " +
         quote(origin) +
         " connect " +
@@ -337,7 +415,12 @@ try {
   assert(receipt.event_id);
   assert.equal((await req("days/" + day)).events.length, 1);
   const png = await sharp({
-    create: { width: 24, height: 24, channels: 3, background: "#99aa88" },
+    create: {
+      width: 24,
+      height: 24,
+      channels: 3,
+      background: installed ? "#a88a99" : "#99aa88",
+    },
   })
     .png()
     .toBuffer();
@@ -384,6 +467,10 @@ try {
   const downloaded = page.waitForEvent("download");
   await backup.getByRole("button", { name: "下载完整手账" }).click();
   const archive = readFileSync(await (await downloaded).path());
+  if (!installed && process.env.DAYFOLIO_WIN_PORTABLE_TEST_ZIP)
+    writeFileSync(process.env.DAYFOLIO_WIN_PORTABLE_TEST_ZIP, archive, {
+      flag: "wx",
+    });
   const contents = unzipSync(new Uint8Array(archive));
   const book = JSON.parse(Buffer.from(contents["book.json"]).toString("utf8"));
   assert.equal(book.days[day].events.length, 1);
@@ -394,9 +481,31 @@ try {
   assert.throws(() => helper("connect", profile));
   // Rename the complete package to emulate an upgrade to a different installation path.
   stage("normal quit and package relocation");
-  const updated = join(dirname(root), "Dayfolio 更新");
-  await relocate(root, updated);
-  root = updated;
+  if (installed) {
+    stage("install higher-version signed synthetic MSIX");
+    const previous = process.env.DAYFOLIO_MSIX_TEST_VERSION;
+    const p = execFileSync(
+      "powershell.exe",
+      [
+        "-NoProfile",
+        "-NonInteractive",
+        "-Command",
+        "$ErrorActionPreference='Stop'; Add-AppxPackage -Path $env:DAYFOLIO_MSIX_TEST_UPGRADE -ErrorAction Stop; " +
+          "$p=Get-AppxPackage -Name $env:DAYFOLIO_MSIX_TEST_NAME; " +
+          "if(-not $p -or $p.PackageFamilyName -ne $env:DAYFOLIO_MSIX_TEST_FAMILY -or [version]$p.Version -le [version]$env:DAYFOLIO_MSIX_TEST_VERSION){throw 'Package upgrade failed'};" +
+          "@{Version=$p.Version.ToString();InstallLocation=$p.InstallLocation}|ConvertTo-Json -Compress",
+      ],
+      { encoding: "utf8", timeout: 180000, windowsHide: true },
+    );
+    const upgraded = JSON.parse(p);
+    assert.notEqual(upgraded.Version, previous);
+    assert.notEqual(upgraded.InstallLocation, root);
+    root = upgraded.InstallLocation;
+  } else {
+    const updated = join(dirname(root), "Dayfolio 更新");
+    await relocate(root, updated);
+    root = updated;
+  }
   const second = await launch();
   assert.equal(
     origin,
@@ -407,6 +516,7 @@ try {
   await req("login", { password });
   assert.equal((await req("days/" + day)).events.length, 1);
   assert.equal(helper("connect", profile).grant_id, grant.grant_id);
+  if (installed) assert.equal((await req("days/2026-01-12")).events.length, 1);
   await checkImage();
   stage("owner-approved ZIP replacement and revoked grant");
   // Actual signed-in browser restore with explicit replacement and password.
@@ -446,6 +556,22 @@ try {
   // Reopen after a forced launcher termination: Job closes, no service survives.
   const crash = await launch();
   const crashedLauncherPid = child.pid;
+  if (installed) {
+    const executable = execFileSync(
+      "powershell.exe",
+      [
+        "-NoProfile",
+        "-NonInteractive",
+        "-Command",
+        "(Get-Process -Id " + crashedLauncherPid + ").Path",
+      ],
+      { encoding: "utf8", windowsHide: true },
+    ).trim();
+    assert.equal(
+      executable.toLowerCase(),
+      join(root, "Dayfolio.exe").toLowerCase(),
+    );
+  }
   child.kill();
   await waitForPidExit(crashedLauncherPid);
   await waitForPidExit(crash.Pid);
@@ -478,10 +604,10 @@ try {
   browser = undefined;
   assert.deepEqual(
     packageFingerprint(artifact),
-    artifactFingerprint,
+    candidateFingerprint,
     "Release candidate changed during smoke",
   );
-  console.log("Untouched CI package fingerprint:", artifactFingerprint);
+  console.log("Untouched CI package fingerprint:", candidateFingerprint);
   console.log(
     "PASS: native Windows launch, private loopback, browser first setup, DPAPI credential, pairing, backup/restore, relocation/reopen, quit and crash survival",
   );
@@ -494,6 +620,6 @@ try {
       child?.kill();
     }
   }
-  if (launched && existsSync(home))
+  if (launched && !installed && existsSync(home))
     rmSync(home, { recursive: true, force: true });
 }

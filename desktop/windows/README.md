@@ -86,3 +86,69 @@ Mac、Docker 和线上版使用同一逻辑格式；独立存储，不自动同�
 
 初期目标 Windows 11 x64；受维护的 Windows 10 x64 仍需真机兼容测试。
 正式发布前必须通过 Windows CI、实际桌面验证与发行者签名/时间戳校验。
+
+## Microsoft Store distribution (maintainer workflow, pending verification)
+
+The Store edition is a separate MSIX installation. Users will open Dayfolio
+from Start; Windows provides installation, updates and the Microsoft Store
+signature. No public Store listing is available yet.
+
+It uses a private version-independent package LocalState directory, separate
+from the portable Windows journal. To move from portable, Mac, Docker or hosted
+Dayfolio, export the complete ZIP and explicitly restore it from Settings →
+Data and backup. Choose the backup before uninstalling/resetting the Store app:
+Windows may remove its LocalState including diary, credential profiles and
+recovery ZIPs. Updates retaining the same package identity are designed to
+preserve this state; a different publisher/name is a different installation.
+
+The connection helper has a stable Windows app execution alias, not a
+version-specific WindowsApps package path. Copy the current connection text
+in Settings and approve only the matching request. If an alias is disabled
+or unavailable, use Windows Settings → App execution aliases to enable the
+Dayfolio connection helper or use the hosted edition. Never open the
+localhost service to the public Internet. The portable and Store launchers
+share a single-instance mutex for the same account.
+
+The unsigned submission payload can be created from the exact approved
+portable output on Windows x64 with Windows SDK MakeAppx:
+
+    ./desktop/windows/store-pack.ps1 -Package "<verified package folder>" -Output "<new file>.msix" -IdentityName "<exact reserved name>" -Publisher "<exact Partner Center publisher>" -PublisherDisplayName "<exact publisher display name>"
+
+Use only the values shown for the actual reserved product in Partner Center;
+do not guess them or use CI test values. Metadata uses the deliberate project
+release version with fourth component zero, not the native build number.
+Microsoft signs an accepted Store MSIX. A developer may have to complete
+identity verification, listing/privacy policy, full-trust capability
+justification and certification. No account credentials should be sent in
+chat or stored in this repository. This command does not submit, publish or
+sign anything. Keep existing portable/Mac releases unchanged.
+
+CI uses a separate disposable name and short-lived test signing certificate
+in the disposable hosted Windows account, exercises an installed MSIX and a
+higher synthetic manifest-version update with identical app binaries. Test
+packages and signer are not uploaded. This proves only the specific checks
+that actually pass, not Store acceptance or desktop Windows 10/11 support.
+Before submission, run Windows App Certification Kit (WACK) where supported on
+a Windows 11 test machine, validate Start launch/notifications/quit, disabled
+aliases, clean install and update on the intended desktop OS. Check listing
+assets and privacy URL, and test the exact Store-delivered build once approved.
+
+**Capability explanation for Store reviewers:** `runFullTrust` is necessary
+because Dayfolio is a WinForms desktop launcher and a bundled Node.js service.
+The launcher uses a Windows Job Object to stop the service when it quits,
+opens the user's normal browser on a loopback-only port, reads/writes private
+user-local journal data, and supplies a separate command-line connector for
+owner-approved assistant integration. No elevated privileges, background
+startup, firewall changes, broad filesystem capability, drivers, or special
+network capabilities are declared. No tray or service survives explicit
+Quit. This is not an AppContainer app.
+
+### Microsoft Store 版说明
+
+商店版暂未上架。上架后可从 Microsoft Store 安装和更新，从「开始」菜单打开，
+首次自行设置密码。无需 Docker 或 Node.js；不需要自行导入测试证书。
+
+商店版和便携版独立存储，不会自动混合旧数据。请先在旧版导出完整 ZIP，再使用
+商店版设置中的「数据与备份」明确导入。升级前建议手动导出；卸载或重置商店版
+可能会删除应用专属数据和恢复副本，因此必须先将 ZIP 保存到自己选择的其他位置。
+智能体连接仍需要本人授权，不会由于应用更新自动新增权限。

@@ -91,7 +91,7 @@ internal sealed class Launcher : Form
                 if (DesktopPaths.UnsafeEnvironmentKey(key)) info.Environment.Remove(key);
             info.Environment["NO_PROXY"] = "127.0.0.1,localhost";
             info.Environment["DAYFOLIO_HOME"] = DesktopPaths.Home;
-            info.Environment["DAYFOLIO_DESKTOP_HELPER"] = Path.Combine(root, "connect", "dayfolio-connect.exe");
+            info.Environment["DAYFOLIO_DESKTOP_HELPER"] = DesktopPaths.ConnectionTool(root);
             info.Environment["NODE_ENV"] = "production";
             info.Environment["NEXT_TELEMETRY_DISABLED"] = "1";
             job = NativeJob.Create();
