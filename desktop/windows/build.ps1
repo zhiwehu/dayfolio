@@ -92,7 +92,7 @@ if ($sdkTerms) {
 }
 node desktop/windows/notices.mjs "$target/app" $notices
 if ((& "$target/runtime/node.exe" -v) -ne 'v22.22.3') { throw 'Bundled Node mismatch.' }
-if ((& "$target/runtime/node.exe" "$target/app/scripts/release-version.mjs" check | ConvertFrom-Json).version -ne $version) { throw 'Bundled manifest mismatch.' }
+& "$target/runtime/node.exe" "$repo/desktop/windows/check-package.mjs" "$target/app" $version ([string]$meta.build)
 if ((Get-Item "$target/Dayfolio.exe").VersionInfo.FileVersion -ne $buildVersion -or
     (Get-Item "$target/connect/dayfolio-connect.exe").VersionInfo.FileVersion -ne $buildVersion) { throw 'Native executable version mismatch.' }
 Write-Host "Windows x64 CI package built: $version ($($meta.build)); not a signed public release."
