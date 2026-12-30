@@ -114,14 +114,17 @@ if (!installed) {
     root.includes("WindowsApps"),
     "Use installed protected package, not extracted ZIP",
   );
-  assert(
-    existsSync(join(aliases, "dayfolio-journal.exe")),
-    "Installed launcher alias missing",
-  );
-  assert(
-    existsSync(join(aliases, "dayfolio-journal-connect.exe")),
-    "Installed helper alias missing",
-  );
+  // Windows app execution aliases are APPEXECLINK reparse points, not
+  // ordinary files. Node existsSync follows the target, which can return
+  // false for installed Store aliases. Require registration by enumerating
+  // exact names without following reparse points; then execute the aliases
+  // below and verify actual processes, responses and persistent data.
+  const names = readdirSync(aliases);
+  for (const name of ["dayfolio-journal.exe", "dayfolio-journal-connect.exe"]) {
+    const present = names.some((value) => value.toLowerCase() === name);
+    console.log("Installed alias directory entry", name, present);
+    assert(present, "Installed alias not registered: " + name);
+  }
 }
 // Fingerprint portable candidate in both flows; the installed directory itself
 // is OS-protected and is never mutated by this test.
