@@ -91,7 +91,7 @@ export default function FullBackup({ local }: { local: boolean }) {
                   ? " 另有 " + manifest.pending_media + " 个未完成上传未纳入。"
                   : "") +
                 (manifest.bytes > MAX_BROWSER_BYTES
-                  ? " 此大容量 ZIP 暂需按开发者指南恢复。"
+                  ? " 此大容量 ZIP 仅可恢复到全新的空手账。"
                   : ""),
             );
             return;
