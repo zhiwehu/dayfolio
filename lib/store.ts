@@ -54,6 +54,65 @@ export type Book = ReturnType<typeof empty> & {
   pairing_budget?: { until: number; count: number };
 };
 let sql: ReturnType<typeof postgres> | undefined;
+function hostedSql() {
+  if (!owner || !env.DATABASE_URL || !origin.startsWith("https://"))
+    fail(503, "unconfigured");
+  return (sql ??= postgres(env.DATABASE_URL!, {
+    prepare: false,
+    ssl: env.SUPABASE_DB_CA
+      ? { ca: env.SUPABASE_DB_CA, rejectUnauthorized: true }
+      : "verify-full",
+    max: 3,
+  }));
+}
+
+// Narrow hosted owner-media read: use the same RLS transaction and session
+// verifier, but do not transfer the whole JSONB journal for every thumbnail.
+// A single SELECT snapshots session and media together, just as the legacy read
+// does. No caching, no storage permission changes, no extra identity trust.
+export async function hostedMediaAccess(
+  cookie: string,
+  id: string,
+  respond: () => Promise<Response>,
+): Promise<Response | undefined> {
+  if (local || !cookie) return undefined;
+  return (await hostedSql().begin(async (t) => {
+    await t`select set_config('app.owner',${owner!},true)`;
+    const [row] = await t`select /* hosted_media_projection */
+      jsonb_typeof(body) = 'object'
+        and jsonb_typeof(coalesce(body->'sessions', '[]'::jsonb)) = 'array'
+        and jsonb_typeof(coalesce(body->'media', '[]'::jsonb)) = 'array'
+        and sessions.valid and media.valid as supported,
+      sessions.matches as sessions,
+      media.matches->0 as media
+      from journal.books
+      cross join lateral (
+        select coalesce(bool_and(jsonb_typeof(item) = 'object'), true) as valid,
+          coalesce(jsonb_agg(jsonb_build_object('id', item->'id', 'until', item->'until')
+            order by ordinal) filter (where item->'id' = to_jsonb(${hash(cookie)}::text)), '[]'::jsonb) as matches
+        from jsonb_array_elements(case when jsonb_typeof(body->'sessions') = 'array'
+          then body->'sessions' else '[]'::jsonb end) with ordinality as s(item, ordinal)
+      ) as sessions
+      cross join lateral (
+        select coalesce(bool_and(jsonb_typeof(item) = 'object'), true) as valid,
+          jsonb_agg(jsonb_build_object('ready', item->'ready') order by ordinal)
+            filter (where item->'id' = to_jsonb(${id}::text)) as matches
+        from jsonb_array_elements(case when jsonb_typeof(body->'media') = 'array'
+          then body->'media' else '[]'::jsonb end) with ordinality as m(item, ordinal)
+      ) as media
+      where owner_id=${owner!}`;
+    if (!row) fail(503, "owner_missing");
+    // Unknown/corrupt legacy shapes retain the existing authorization and
+    // error behavior rather than being normalized into an allowed request.
+    if (row.supported !== true || !Array.isArray(row.sessions))
+      return undefined;
+    if (!(await session({ sessions: row.sessions }, cookie)))
+      fail(401, "unauthorized");
+    // Preserve first matching entry and existing ready truthiness exactly.
+    if (!row.media?.ready) fail(404, "missing");
+    return respond();
+  })) as Response | undefined;
+}
 const lock = globalThis as typeof globalThis & { bookQueue?: Promise<void> };
 export async function transaction(
   write: boolean,
@@ -93,16 +152,7 @@ export async function transaction(
       release();
     }
   }
-  if (!owner || !env.DATABASE_URL || !origin.startsWith("https://"))
-    fail(503, "unconfigured");
-  sql ??= postgres(env.DATABASE_URL!, {
-    prepare: false,
-    ssl: env.SUPABASE_DB_CA
-      ? { ca: env.SUPABASE_DB_CA, rejectUnauthorized: true }
-      : "verify-full",
-    max: 3,
-  });
-  return (await sql.begin(async (t) => {
+  return (await hostedSql().begin(async (t) => {
     await t`select set_config('app.owner',${owner!},true)`;
     const [row] = write
       ? await t`select body from journal.books where owner_id=${owner!} for update`
@@ -211,7 +261,7 @@ export async function login(
     fail(401, "login_failed");
   return data.session!.access_token;
 }
-export async function session(b: Book, key: string) {
+export async function session(b: Pick<Book, "sessions">, key: string) {
   let s = b.sessions.find((s) => s.id === hash(key) && s.until > Date.now());
   if (!s) return null;
   if (!local) {
