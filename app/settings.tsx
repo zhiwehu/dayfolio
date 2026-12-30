@@ -299,6 +299,7 @@ export default function Settings({
                   local={s.local}
                   email={s.email}
                   pending={s.pendingEmail}
+                  recoveryEnabled={s.localRecoveryEnabled}
                 />
               </>
             )}

@@ -5,6 +5,7 @@ import {
   local,
   origin,
   localSetupAvailable,
+  localRecoverySupported,
   cookieName,
   transaction,
   session,
@@ -61,6 +62,7 @@ export default async function Page({
     <Journal
       demo={local && process.env.DAYFOLIO_DEMO === "1"}
       local={local}
+      localRecoveryAvailable={localRecoverySupported()}
       login={!ok}
       needsSetup={!ok && (await localSetupAvailable())}
       route={path}

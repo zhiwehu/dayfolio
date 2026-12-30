@@ -580,6 +580,12 @@ Module.syncBuiltinESMExports();
         .waitFor();
       assert.equal((await read()).body.hosted_restore.phase, "committed");
       assert.equal(objects.size, 2);
+      // The success message precedes the background settings refresh. Wait for
+      // the actual user-facing selector to become enabled before injecting a
+      // file into the hidden input (which otherwise bypasses that guard).
+      await panel
+        .getByRole("button", { name: "选择备份 ZIP", exact: true })
+        .click({ trial: true });
       await input.setInputFiles({
         name: "synthetic.zip",
         mimeType: "application/zip",
