@@ -8,7 +8,9 @@ import {
   rename,
   rm,
   chmod,
+  lstat,
 } from "node:fs/promises";
+import { writeSync } from "node:fs";
 import {
   directLoopbackTransport,
   localOrigin,
@@ -24,6 +26,12 @@ import {
   unconfirmedResult,
   terminalGrant,
 } from "./agent-request.mjs";
+import {
+  privateQueuePaths,
+  queueCommand,
+  readQueuedEvent,
+  outboxGrantStopped,
+} from "./local-outbox.mjs";
 let [command, name, method, path, idempotency] = process.argv.slice(2);
 const base = localOrigin(
   process.env.DAYFOLIO_URL ||
@@ -109,9 +117,85 @@ if (
   process.exit(1);
 }
 const dir = join(root, "agent-links");
+const file = join(dir, digest(base + "\n" + name.trim()) + ".json");
+const queueMode = ["queue", "pending", "flush", "discard"].includes(command);
+if (queueMode) {
+  // No path creation or permissions change before canonical private-path checks.
+  try {
+    if (
+      (command === "queue" &&
+        (!method || path !== undefined || idempotency !== undefined)) ||
+      (command !== "queue" && method !== undefined)
+    )
+      throw Error("invalid queue arguments");
+    const queueFile = await privateQueuePaths(root, dir, file);
+    const readState = async () => {
+      await privateQueuePaths(root, dir, file);
+      try {
+        return await decodeState(await readFile(file, "utf8"));
+      } catch (e) {
+        if (e.code === "ENOENT") return undefined;
+        throw Error("invalid connection");
+      }
+    };
+    const item =
+      command === "queue"
+        ? await readQueuedEvent(process.stdin, method)
+        : undefined;
+    let result,
+      confirmed = 0,
+      expired = 0;
+    for (let i = 0; i < (command === "flush" ? 20 : 1); i++) {
+      result = await queueCommand({
+        command,
+        file: queueFile,
+        base,
+        name: name.trim(),
+        readState,
+        item,
+      });
+      confirmed += result.confirmed || 0;
+      expired += result.expired_discarded || 0;
+      if (
+        command !== "flush" ||
+        result.status !== "confirmed" ||
+        !result.pending
+      )
+        break;
+    }
+    writeSync(
+      1,
+      JSON.stringify({
+        ...result,
+        ...(command === "flush"
+          ? { confirmed, expired_discarded: expired }
+          : {}),
+        ...(command === "queue" ? { saved_to_journal: false } : {}),
+      }) + "\n",
+    );
+    process.exitCode =
+      [
+        "queued",
+        "already_queued",
+        "pending",
+        "discarded",
+        "empty",
+        "confirmed",
+      ].includes(result.status) &&
+      !(command === "queue" && result.status === "empty")
+        ? 0
+        : 1;
+  } catch {
+    // Never print arbitrary parse, SQLite, path, secret or event error content.
+    console.error(
+      "Dayfolio 本地队列不可用：检查已批准的本机连接、队列权限、输入大小和事件格式。",
+    );
+    process.exitCode = 1;
+  }
+  process.exit(process.exitCode || 0);
+}
 await mkdir(dir, { mode: 0o700, recursive: true });
 await chmod(dir, 0o700);
-const file = join(dir, digest(base + "\n" + name.trim()) + ".json");
 let state;
 try {
   state = await decodeState(await readFile(file, "utf8"));
@@ -119,6 +203,29 @@ try {
   if (e.code !== "ENOENT") throw Error("Invalid local connection file");
 }
 const output = (v) => console.log(JSON.stringify(v));
+if (
+  command !== "forget" &&
+  state?.active &&
+  (await outboxGrantStopped({
+    root,
+    dir,
+    file,
+    base,
+    name: name.trim(),
+    state,
+  }))
+) {
+  writeSync(
+    1,
+    JSON.stringify({
+      status: "blocked",
+      code: "queue_grant_stopped",
+      stop_sync: true,
+    }) + "\n",
+  );
+  process.exit(1);
+}
+
 async function save() {
   const tmp = file + "." + randomUUID();
   await writeFile(tmp, await encodeState(state), { mode: 0o600, flag: "wx" });
@@ -220,7 +327,22 @@ try {
   } else if (command === "forget") {
     // This is explicit local cleanup only; the owner must revoke the old grant in UI.
     await rm(file, { force: true });
-    output({ status: "forgotten", reminder: "请先在 Dayfolio 中撤销旧授权。" });
+    // Remove credential promptly even if an encrypted queue is retained.
+    // Any old outbox becomes inaccessible; a new grant cannot replay it.
+    const retained = await lstat(file.replace(/\.json$/, ".outbox.sqlite"))
+      .then(() => true)
+      .catch((e) => e.code !== "ENOENT");
+    output({
+      status: "forgotten",
+      reminder: "请先在 Dayfolio 中撤销旧授权。",
+      ...(retained
+        ? {
+            encrypted_queue_retained: true,
+            queue_action:
+              "旧队列无法再解密或补写；仅在明确选择 discard 时清除。",
+          }
+        : {}),
+    });
   } else {
     if (!state || state.stopped)
       throw Error(
@@ -240,7 +362,25 @@ try {
         }
       }
       const connection = await call("connection");
+      if (
+        !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+          connection.grant_id || "",
+        ) ||
+        !Array.isArray(connection.scopes) ||
+        !Number.isFinite(connection.expires) ||
+        connection.expires <= Date.now()
+      )
+        throw Error("Invalid connection response");
+      if (state.grant_id && state.grant_id !== connection.grant_id) {
+        state.stopped = true;
+        await save();
+        output({ status: "blocked", code: "grant_mismatch", stop_sync: true });
+        process.exit(1);
+      }
       state.active = true;
+      state.grant_id = connection.grant_id;
+      state.grant_scopes = connection.scopes;
+      state.grant_expires = connection.expires;
       await save();
       output({
         status: "connected",
@@ -341,7 +481,9 @@ try {
               );
         output(await call(path, data, method, true, idempotency));
       } else
-        throw Error("Use start, finish, check, api, upload, mcp or forget.");
+        throw Error(
+          "Use start, finish, check, api, upload, mcp, queue, pending, flush, discard or forget.",
+        );
     }
   }
 } catch (e) {

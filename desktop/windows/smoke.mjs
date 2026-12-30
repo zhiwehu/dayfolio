@@ -343,11 +343,29 @@ try {
     precision: "reported",
     payload: { volume_ml: 123 },
   };
+  const staged = helperInput(
+    ["queue", profile, event.external_event_id],
+    JSON.stringify(event),
+  );
+  assert.equal(staged.status, "queued");
+  assert.equal(staged.saved_to_journal, false);
+  assert.equal(helper("pending", profile).pending, 1);
+  assert.equal((await req("days/" + day)).events.length, 0);
+  const encryptedQueue = readdirSync(join(home, "agent-links")).find((f) =>
+    f.endsWith(".outbox.sqlite"),
+  );
+  assert(encryptedQueue);
+  const queueBytes = readFileSync(join(home, "agent-links", encryptedQueue));
+  assert(!queueBytes.includes(Buffer.from(event.raw_text)));
+  assert(!queueBytes.includes(Buffer.from(event.external_event_id)));
+  assert.equal(helper("flush", profile).confirmed, 1);
+  assert.equal(helper("pending", profile).pending, 0);
   const receipt = helperInput(
     ["api", profile, "POST", "events", event.external_event_id],
     JSON.stringify(event),
   );
   assert(receipt.event_id);
+  assert.equal(receipt.deduplicated, true);
   assert.equal((await req("days/" + day)).events.length, 1);
   const png = await sharp({
     create: { width: 24, height: 24, channels: 3, background: "#99aa88" },
