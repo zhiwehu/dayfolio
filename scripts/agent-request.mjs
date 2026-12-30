@@ -19,6 +19,7 @@ export async function agentRequest(
     eventCount,
     eventBatch,
     timeout = 30000,
+    maxAttempts,
     transport = fetch,
   },
 ) {
@@ -35,7 +36,7 @@ export async function agentRequest(
     eventCount <= 100 &&
     typeof eventBatch === "boolean";
   const replaySafe = method === "GET" || event;
-  const limit = replaySafe ? 4 : 1;
+  const limit = replaySafe && maxAttempts !== 1 ? 4 : 1;
   for (let i = 0; i < limit; i++) {
     let response,
       result,

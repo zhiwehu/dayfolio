@@ -25,6 +25,7 @@ JS
 [[ "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Contents/Info.plist")" == "$("$node" -p 'JSON.parse(process.argv[1]).version' "$metadata")" ]]
 [[ "$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$app/Contents/Info.plist")" == "$("$node" -p 'JSON.parse(process.argv[1]).build' "$metadata")" ]]
 fixture="$(mktemp -d)"
+fixture="$(cd "$fixture" && pwd -P)"
 server_pid=""
 cleanup() {
   if [[ -n "$server_pid" ]]; then kill -TERM "$server_pid" 2>/dev/null || true; wait "$server_pid" || true; fi
@@ -76,8 +77,21 @@ await request("pairing/approve",{id:pairing.id});
 const finished=run();
 assert.equal(finished.status,"connected");
 assert.equal(run().grant_id,finished.grant_id);
+const queueRun=(args,input)=>JSON.parse(execFileSync(helper,args,{encoding:"utf8",input,env:process.env}));
+const event={journal_date:"2026-01-12",kind:"water",source_system:"mac-smoke",source_type:"test",external_event_id:"mac-fixture-one",raw_text:"synthetic private water",precision:"reported",payload:{volume_ml:123}};
+assert.equal(queueRun(["queue","Demo assistant","mac-fixture-one"],JSON.stringify(event)).status,"queued");
+assert.equal(queueRun(["pending","Demo assistant"]).pending,1);
+assert.equal((await request("days/2026-01-12")).events.length,0);
+assert.equal(queueRun(["flush","Demo assistant"]).confirmed,1);
+assert.equal((await request("days/2026-01-12")).events.length,1);
+assert.equal(queueRun(["queue","Demo assistant","mac-fixture-two"],JSON.stringify({...event,external_event_id:"mac-fixture-two"})).status,"queued");
 const grant=(await request("settings")).tokens.find(t=>t.name==="Demo assistant");
 await request("tokens/"+grant.id,{},"DELETE");
+try { queueRun(["flush","Demo assistant"]); assert.fail("Revoked queue should stop"); } catch (error) {
+  assert.equal(JSON.parse(error.stdout).stop_sync,true);
+}
+assert.equal((await request("days/2026-01-12")).events.length,1);
+
 try { run(); assert.fail("Revoked connection should stop"); } catch (error) {
   assert.equal(JSON.parse(error.stdout).stop_sync,true);
 }
