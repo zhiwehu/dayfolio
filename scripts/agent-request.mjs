@@ -11,7 +11,16 @@ export class RequestUnconfirmed extends Error {
 }
 export async function agentRequest(
   target,
-  { method, headers, body, eventKey, eventCount, eventBatch, timeout = 30000 },
+  {
+    method,
+    headers,
+    body,
+    eventKey,
+    eventCount,
+    eventBatch,
+    timeout = 30000,
+    transport = fetch,
+  },
 ) {
   const url = new URL(target);
   const event =
@@ -32,7 +41,7 @@ export async function agentRequest(
       result,
       valid = false;
     try {
-      response = await fetch(url, {
+      response = await transport(url, {
         method,
         headers,
         body,
