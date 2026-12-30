@@ -31,6 +31,7 @@ paths:
               properties:
                 name: {type: string, minLength: 1, maxLength: 60}
                 credential_hash: {type: string, pattern: '^[a-f0-9]{64}$'}
+                replace_grant_id: {type: string, format: uuid, description: Hosted only; exact owner-selected prior grant identifier for explicit reauthorization. No public lookup or grant disclosure.}
       responses:
         '200': {description: Pending request UUID, status and expiry, no credential}
         default: {$ref: '#/components/responses/Error'}
@@ -56,7 +57,7 @@ paths:
     post:
       operationId: approveLocalAgentPairing
       security: [{session: []}]
-      description: Authenticated owner only, same-origin. Approve a matching pending request once, creating the 30-day scoped grant. Never returns a credential.
+      description: Authenticated owner only, same-origin. Approve a matching pending request once, creating the 30-day scoped grant. For hosted replacement, submitted replace_grant_id must exactly match request and active same-name recorder grant; atomically revoke that grant and create a new independent grant, never expanding scopes or copying old summary_dates. Never returns a credential.
       requestBody:
         required: true
         content:
@@ -67,8 +68,10 @@ paths:
               additionalProperties: false
               properties:
                 id: {type: string, format: uuid}
+                replace_grant_id: {type: string, format: uuid, description: Explicit old grant selected by authenticated owner; required only on a replacement request.}
       responses:
         '200': {description: Approved}
+        '409': {description: Active grant or replacement conflict; no grant was replaced.}
         default: {$ref: '#/components/responses/Error'}
   /pairing/deny:
     post:

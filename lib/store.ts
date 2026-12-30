@@ -32,7 +32,13 @@ export const fail = (status: number, code: string): never => {
 const empty = () => ({
   days: {} as Record<string, Day>,
   tokens: [] as any[],
-  pairings: [] as { id: string; name: string; hash: string; expires: number }[],
+  pairings: [] as {
+    id: string;
+    name: string;
+    hash: string;
+    expires: number;
+    replace_grant_id?: string;
+  }[],
   sessions: [] as any[],
   requests: {} as Record<string, any>,
   media: [] as any[],

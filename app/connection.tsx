@@ -12,7 +12,12 @@ import {
 } from "lucide-react";
 import { api } from "./journal";
 
-type Pairing = { id: string; name: string; expires: number };
+type Pairing = {
+  id: string;
+  name: string;
+  expires: number;
+  replace_grant_id?: string;
+};
 type Grant = {
   id: string;
   name: string;
@@ -81,7 +86,7 @@ export default function Connection({
   const manualPrompt = (label: string) =>
     `请连接或更新我的 Dayfolio 私人健康手账（${service}），助手名称：${label}。读取 ${skill} 获取最新规则。先检查你为这一站点和这个助手已保存的授权，若连接正常，不新增授权、不要求我输入连接码，只更新使用规则。若明确返回 401 或授权到期，立即停止同步与重试，告诉我需要重新授权，不得自动切换凭据。没有连接时，请打开你的安全凭据输入框让我填写 Dayfolio 生成的专用连接码（根地址 ${service}，API 根地址 ${service}/api/v1），不要从聊天索要、回显或记录连接码。若无安全凭据工具或无法访问该站点，明确告诉我。完成后只检查连接，不读写日记；已开启自动记录时保留原设置，未开启时询问我是否开启。自动记录开启后，按指南记录我已发生的生活事实和截图，自动对照每日目标，按我要求的时间或对话结束时复盘；如果我已允许漫画生成且你具备图像生成能力，在当天复盘后按 Skill 自动生成并登记漫画，不能重复生成或虚构事实；不重复写入，不记录计划与假设。若我明确重新授权，才验证新授权并恢复同步。`;
   const hostedPrompt = (label: string) =>
-    `请连接或更新我的 Dayfolio 线上私人手账（${service}），助手名称：${label}。阅读同站 ${skill} 的线上配对规则。先检查你为此站和助手已安全保存的授权；有效就保留，只检查 /connection，不读写日记。${tokens.some((t) => t.name.trim() === label.trim() && !t.revoked && t.expires > Date.now()) ? "这个助手已有有效授权。如果本环境找不到旧凭据，停止，不发起新请求；请先让我明确撤销旧授权，再由我选择连接新助手。" : `本次是我明确选择连接新助手，如果没有旧授权且能安全生成、持久保存随机凭据并发送 HTTPS 请求，按线上配对协议发起请求，仅告诉我 8 位配对编号及此站的授权页面 ${service}/settings#connection；等待我本人核对名称与编号后批准，再完成连接检查。`}无需使用我的 Mac，无需让我复制密钥。不能安全持久保存或调用工具时请如实说明，不要把凭据写入聊天、日志或普通文件，也不要让我开放电脑端口。连接成功后报告授权编号、权限和到期日；保留原自动记录偏好，未开启时才询问是否开启。已撤销、过期、拒绝、或旧配置丢失时，停止同步与重试，不自动重新配对或换用凭据；只有我明确重新授权才开始新请求。按 Skill 记录生活事实、原始截图、复盘和已授权漫画；不记录计划或重复内容。`;
+    `请连接或更新我的 Dayfolio 线上私人手账（${service}），助手名称：${label}。阅读同站 ${skill} 的线上配对规则。先检查你为此站和助手已安全保存的授权；有效就保留，只检查 /connection，不读写日记。${tokens.some((t) => t.name.trim() === label.trim() && !t.revoked && t.expires > Date.now()) ? "这个助手已有有效授权。如果本环境找不到旧凭据，停止，不发起新请求；请让我在旧助手卡片选择“重新连接”，发起明确的替换请求。" : `本次是我明确选择连接新助手，如果没有旧授权且能安全生成、持久保存随机凭据并发送 HTTPS 请求，按线上配对协议发起请求，仅告诉我 8 位配对编号及此站的授权页面 ${service}/settings#connection；等待我本人核对名称与编号后批准，再完成连接检查。`}无需使用我的 Mac，无需让我复制密钥。不能安全持久保存或调用工具时请如实说明，不要把凭据写入聊天、日志或普通文件，也不要让我开放电脑端口。连接成功后报告授权编号、权限和到期日；保留原自动记录偏好，未开启时才询问是否开启。已撤销、过期、拒绝、或旧配置丢失时，停止同步与重试，不自动重新配对或换用凭据；只有我明确重新授权才开始新请求。按 Skill 记录生活事实、原始截图、复盘和已授权漫画；不记录计划或重复内容。`;
   const [issued, setIssued] = useState<{
       id: string;
       token: string;
@@ -115,6 +120,34 @@ export default function Connection({
     [showSecret, setShowSecret] = useState(false);
   const visibleGrants = active.filter((t) => t.id !== issued?.id);
   const duplicate = active.some((t) => t.name.trim() === name.trim());
+  const replacementTarget = (p: Pairing) => {
+    const selected =
+      !local &&
+      p.replace_grant_id &&
+      active.find(
+        (t) =>
+          t.id === p.replace_grant_id &&
+          t.name.trim() === p.name &&
+          t.scopes.includes("journal:write"),
+      );
+    return selected &&
+      !active.some((t) => t.id !== selected.id && t.name.trim() === p.name)
+      ? selected
+      : undefined;
+  };
+  const scopeLabels = (t?: Grant) =>
+    [
+      ["journal:write", "记录日记"],
+      ["media:write", "添加图片"],
+      ["journal:correct", "修正自己的新记录"],
+      ["journal:read-summary", "查看获准的新记录日期摘要"],
+    ]
+      .filter(([scope]) => !t || t.scopes.includes(scope))
+      .map(([, label]) => label)
+      .join("、");
+  const [waitingReplacement, setWaitingReplacement] = useState<Grant>();
+  const reconnectPrompt = (t: Grant) =>
+    `我明确选择重新连接 Dayfolio 线上私人手账（${service}）的助手 ${t.name}，原授权编号 ${t.id.slice(0, 8)}。此操作是我主动发起的重新授权，而不是自动换凭据。阅读同站 ${skill}。先核验你当前安全保存的旧凭据（如果存在）；如果有效只报告连接正常，不发起替换。如果旧凭据已丢失或在当前环境无法使用，且你能生成安全随机数、保存私有凭据及发送 HTTPS 请求，创建新的 32 字节随机秘密，按线上配对规则 POST /pairing/start，附加 replace_grant_id: "${t.id}"（这是我选择的旧授权标识，不是密钥）。仅告知我新请求前 8 位编号及授权页面 ${service}/settings#connection，等待我本人核对并明确批准替换。旧连接在我批准前不会被撤销。获批后用新秘密查询配对状态并核验 /connection，报告新授权编号、权限和到期日，不读写日记。新授权不扩大旧权限，也不能继承旧记录、回执、修正权或以前指定日期的摘要权限。不要自动换密钥补录旧消息，不要替我批准。若环境不具备安全凭据存储和访问能力，如实说明，停止；拒绝、过期、冲突或再次丢失凭据后不得自动重新发起。不要输出任何秘密，不需要 Mac 或开放电脑端口。`;
   const revokePrompt = (t: Grant) =>
     `Dayfolio 通知：我已${t.revoked ? "撤销" : "停止使用已到期的"} ${t.name} 的授权（编号 ${t.id.slice(0, 8)}，站点 ${service}）。如果你的当前连接匹配这个编号，请立即停止自动记录、复盘、媒体上传和重试，移除该旧连接的凭据配置，并告知我尚未同步的内容；不要换用其他密钥补写。只有我明确重新授权并验证新连接后才恢复。此通知不包含密钥，也不影响其他有效授权。`;
   const quote = (value: string) => "'" + value.replaceAll("'", "'\"'\"'") + "'";
@@ -135,8 +168,14 @@ export default function Connection({
   };
   const connectionPrompt = (label: string) =>
     local ? quickPrompt(label) : hostedPrompt(label);
-  async function prepareQuick(label: string) {
-    const prompt = connectionPrompt(label);
+  async function prepareQuick(label: string, replacement?: Grant) {
+    const prompt = replacement
+      ? reconnectPrompt(replacement)
+      : connectionPrompt(label);
+    setName(label);
+    setNotice("");
+    setJustRevoked(undefined);
+    setWaitingReplacement(replacement);
     setWaiting(prompt);
     setWaitingUntil(Date.now() + 5 * 60000);
     setWaitExpired(false);
@@ -151,6 +190,8 @@ export default function Connection({
   }
   async function decidePairing(p: Pairing, approve: boolean) {
     if (busy) return;
+    const target = replacementTarget(p);
+    if (approve && p.replace_grant_id && !target) return;
     if (
       !local &&
       approve &&
@@ -159,20 +200,33 @@ export default function Connection({
           p.name +
           " · " +
           p.id.slice(0, 8) +
-          "？仅允许你刚刚发起的请求。",
+          "？" +
+          (target
+            ? "将明确替换旧授权 " +
+              target.name +
+              " · " +
+              target.id.slice(0, 8) +
+              "。批准后旧授权立即停止，已有日记保留。"
+            : "仅允许你刚刚发起的请求。"),
       )
     )
       return;
     setBusy(true);
     try {
-      await api("pairing/" + (approve ? "approve" : "deny"), { id: p.id });
+      await api("pairing/" + (approve ? "approve" : "deny"), {
+        id: p.id,
+        ...(approve && target ? { replace_grant_id: target.id } : {}),
+      });
       setNotice(
         approve
-          ? "已允许连接。回到助手的聊天窗口，完成连接检查。"
+          ? target
+            ? "已允许重新连接，旧授权已停止。回到助手的聊天窗口，完成连接检查。"
+            : "已允许连接。回到助手的聊天窗口，完成连接检查。"
           : "已拒绝连接请求。",
       );
       if (approve) {
         setWaiting("");
+        setWaitingReplacement(undefined);
         setCreating(false);
         setName("");
       }
@@ -272,38 +326,57 @@ export default function Connection({
           <p>
             确认名称和编号与助手告诉你的相同，再点击允许。请勿批准陌生请求。
           </p>
-          {pairings.map((p) => (
-            <section key={p.id} className="pair-step">
-              <span className="pair-number" aria-hidden="true">
-                ✓
-              </span>
-              <div>
-                <strong>
-                  {p.name} · {p.id.slice(0, 8)}
-                </strong>
-                <small>
-                  5 分钟内确认 · 允许记录、添加图片和查看有限摘要（30 天）
-                </small>
-                <div className="pair-actions">
-                  <button
-                    type="button"
-                    className="green"
-                    disabled={busy}
-                    onClick={() => decidePairing(p, true)}
-                  >
-                    允许连接
-                  </button>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => decidePairing(p, false)}
-                  >
-                    拒绝
-                  </button>
+          {pairings.map((p) => {
+            const target = replacementTarget(p);
+            return (
+              <section key={p.id} className="pair-step">
+                <span className="pair-number" aria-hidden="true">
+                  ✓
+                </span>
+                <div>
+                  <strong>
+                    {p.name} · {p.id.slice(0, 8)}
+                  </strong>
+                  {p.replace_grant_id ? (
+                    <small>
+                      {target
+                        ? "替换旧授权 " +
+                          target.name +
+                          " · " +
+                          target.id.slice(0, 8) +
+                          "。批准后旧授权立即停止，日记保留；新授权：" +
+                          scopeLabels(target) +
+                          "（30 天）。"
+                        : "旧授权 " +
+                          p.replace_grant_id.slice(0, 8) +
+                          " 已失效、不匹配或有重复同名连接，请拒绝此请求并重新选择。"}
+                    </small>
+                  ) : (
+                    <small>
+                      5 分钟内确认 · 允许记录、添加图片和查看有限摘要（30 天）
+                    </small>
+                  )}
+                  <div className="pair-actions">
+                    <button
+                      type="button"
+                      className="green"
+                      disabled={busy || (!!p.replace_grant_id && !target)}
+                      onClick={() => decidePairing(p, true)}
+                    >
+                      {p.replace_grant_id ? "允许替换并连接" : "允许连接"}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => decidePairing(p, false)}
+                    >
+                      拒绝
+                    </button>
+                  </div>
                 </div>
-              </div>
-            </section>
-          ))}
+              </section>
+            );
+          })}
         </section>
       )}
       {visibleGrants.length > 0 && (
@@ -357,6 +430,16 @@ export default function Connection({
                     text={connectionPrompt(t.name)}
                     label="复制连接文字"
                   />
+                  {!local && t.scopes.includes("journal:write") && (
+                    <button
+                      className="grant-reconnect-button"
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void prepareQuick(t.name, t)}
+                    >
+                      重新连接
+                    </button>
+                  )}
                 </div>
                 <button
                   className="grant-disconnect"
@@ -425,7 +508,13 @@ export default function Connection({
             <span className="pair-number">2</span>
             <div>
               <strong>回到这里，确认连接</strong>
-              <p>看到助手的请求后，核对编号并允许连接。</p>
+              <p>
+                {waitingReplacement
+                  ? "核对新请求编号及旧授权 " +
+                    waitingReplacement.id.slice(0, 8) +
+                    "，确认替换后旧连接才会停止。"
+                  : "看到助手的请求后，核对编号并允许连接。"}
+              </p>
               <div className="pairing-wait-status" role="status">
                 <Clock3 aria-hidden="true" />
                 <span>
@@ -443,7 +532,7 @@ export default function Connection({
               </div>
             </div>
           </div>
-          {local && (
+          {
             <div className="pairing-wait-help">
               <button
                 type="button"
@@ -454,16 +543,19 @@ export default function Connection({
               </button>
               {showWaitingHelp && (
                 <p>
-                  本地手账需要助手能在这台电脑上运行连接工具，或者直接安全访问本机服务。如果它两种方式都不支持，请停止尝试。可以选择线上版手账（需重新授权），或改用支持本机连接的助手。不必生成连接码，也不必开放端口。
+                  {local
+                    ? "本地手账需要助手能在这台电脑上运行连接工具，或者直接安全访问本机服务。如果它两种方式都不支持，请停止尝试。可以选择线上版手账（需重新授权），或改用支持本机连接的助手。不必生成连接码，也不必开放端口。"
+                    : "线上连接仍需要助手能安全保存凭据并调用线上手账。如果助手无法做到，先停止尝试，换支持的助手；不要把连接码发到聊天里。重新连接也不保证助手能在下次环境重置后保存凭据。"}
                 </p>
               )}
             </div>
-          )}
+          }
           <button
             className="pairing-back"
             type="button"
             onClick={() => {
               setWaiting("");
+              setWaitingReplacement(undefined);
               setCreating(false);
               setName("");
             }}

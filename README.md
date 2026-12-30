@@ -30,7 +30,7 @@ Dayfolio is designed for personal tracking and reflection, not medical diagnosis
 
 | Edition | Best for | Requirements |
 | --- | --- | --- |
-| **macOS desktop** | Personal use without installing Docker or Node.js | Apple Silicon, macOS 13+; [1.0.0 preview](https://github.com/zhiwehu/dayfolio/releases/tag/v1.0.0) |
+| **macOS desktop** | Personal use without installing Docker or Node.js | Apple Silicon, macOS 13+; [1.0.0 notarized build 2](https://github.com/zhiwehu/dayfolio/releases/download/v1.0.0/Dayfolio-1.0.0-macos-arm64-build2-notarized.zip) |
 | **Docker** | Local browser-based use and self-hosting on a computer | Docker Desktop or Docker Engine with Compose |
 | **Hosted HTTPS** | Mobile access and remote assistants, even when your computer is asleep | Your own Vercel, Supabase and private Cloudflare R2 services |
 
@@ -38,8 +38,8 @@ All three editions use the same logical journal format but have separate data st
 
 ### 1. macOS desktop
 
-1. Open [GitHub Releases](https://github.com/zhiwehu/dayfolio/releases/tag/v1.0.0).
-2. Choose the macOS ARM64 download. The **preview** asset is for testing, not a notarized production installer; use a notarized asset when it is available. Do not bypass macOS security warnings.
+1. [Download Dayfolio 1.0.0 for Apple Silicon (notarized build 2)](https://github.com/zhiwehu/dayfolio/releases/download/v1.0.0/Dayfolio-1.0.0-macos-arm64-build2-notarized.zip) from GitHub Releases.
+2. This build was Apple-notarized and includes the source through PR #12; later changes on main are not included in this installer. The older **preview** asset is historical and not notarized. Do not bypass macOS security warnings.
 3. Unzip the app and open Dayfolio. The bundled local service selects a loopback port and opens the journal in your browser.
 4. Set a personal password on first launch. Then connect an assistant. Use the menu-bar icon, Dock menu, or ⌘Q in Dayfolio to quit safely.
 
@@ -110,11 +110,11 @@ Do not expose the local loopback service or its data directly to the internet.
 
 For future checks or updates, copy the same connection instructions from the corresponding assistant card. Do not create another grant unnecessarily. You can disconnect an assistant at any time without deleting your journal.
 
-**Assistant compatibility matters.** Dayfolio does not embed a model or automatically read your chat history. The assistant must be able to securely invoke the service. Local assistants need authorized local execution or safe loopback access; remote assistants require HTTPS access and secure persistent credential storage, or an authorized local bridge. A reset may require explicit reauthorization. Chat-only assistants cannot write to Dayfolio. Local devices must be awake to receive local requests.
+**Assistant compatibility matters.** Dayfolio does not embed a model or automatically read your chat history. The assistant must be able to securely invoke the service. Local assistants need authorized local execution or safe loopback access; remote assistants require HTTPS access and secure persistent credential storage, or an authorized local bridge. A reset may require explicit reauthorization: for a hosted recorder, select **重新连接** on its existing assistant card and approve replacement after comparing both identifiers. The old grant stays active until approval; the new grant does not inherit access to old records. Chat-only assistants cannot write to Dayfolio. Local devices must be awake to receive local requests.
 
 | Tested connection route | Status |
 | --- | --- |
-| Dot (ChatGPT personal assistant) → hosted HTTPS | Previously verified with manual credentials; automatic pairing and retention across fresh workers remain conditional on supported secure storage |
+| Dot (ChatGPT personal assistant) → hosted HTTPS | Manual and hosted pairing verified in a live session; retaining credentials across fresh workers remains conditional on supported secure storage |
 | Muse → hosted HTTPS | Verified by the project owner |
 | Grok Bot → local Docker via an authorized Mac bridge | Verified with the manual local credential route |
 | Local quick pairing via the bundled connection tool | Tested by CI and on macOS |

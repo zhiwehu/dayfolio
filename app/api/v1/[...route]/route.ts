@@ -170,6 +170,11 @@ async function handle(r: NextRequest) {
         .max(60)
         .refine((v) => !/\p{C}/u.test(v)),
       credential_hash: z.string().regex(/^[a-f0-9]{64}$/),
+      replace_grant_id: z.uuid().optional(),
+    });
+    const approveSchema = z.strictObject({
+      id: z.uuid(),
+      replace_grant_id: z.uuid().optional(),
     });
     let startData: z.infer<typeof startSchema> | undefined;
     // Local and hosted pairing use the same independently generated bearer.
@@ -194,6 +199,7 @@ async function handle(r: NextRequest) {
       if (path === "pairing/start") {
         if (bearer || r.headers.has("cookie")) fail(403, "origin");
         startData = startSchema.parse(input);
+        if (local && startData.replace_grant_id) fail(400, "invalid");
       }
       if (path === "pairing/status") {
         if (
@@ -208,7 +214,8 @@ async function handle(r: NextRequest) {
       if (path === "pairing/approve" || path === "pairing/deny") {
         if (bearer) fail(403, "scope");
         if (!cookie) fail(401, "unauthorized");
-        z.strictObject({ id: z.uuid() }).parse(input);
+        if (path === "pairing/approve") approveSchema.parse(input);
+        else z.strictObject({ id: z.uuid() }).parse(input);
       }
       if (local && (await localSetupAvailable())) fail(409, "not_initialized");
     }
@@ -285,7 +292,11 @@ async function handle(r: NextRequest) {
           fail(409, local ? "active_grant" : "pairing_unavailable");
         const old = b.pairings.find((p) => p.hash === data.credential_hash);
         if (old) {
-          if (old.name !== data.name) fail(409, "pairing_conflict");
+          if (
+            old.name !== data.name ||
+            old.replace_grant_id !== data.replace_grant_id
+          )
+            fail(409, "pairing_conflict");
           return json({
             id: old.id,
             status: "pending",
@@ -310,6 +321,11 @@ async function handle(r: NextRequest) {
           name: data.name,
           hash: data.credential_hash,
           expires: now + 5 * 60000,
+          // The public path does not resolve, inspect or disclose the target.
+          // Only an owner can approve replacement of the exact requested grant.
+          ...(data.replace_grant_id
+            ? { replace_grant_id: data.replace_grant_id }
+            : {}),
         };
         b.pairings.push(pending);
         return json({
@@ -600,34 +616,70 @@ async function handle(r: NextRequest) {
       };
       if (path === "pairing/approve" || path === "pairing/deny") {
         allow(); // an authenticated owner session only; never an agent grant
-        const { id } = z.strictObject({ id: z.uuid() }).parse(input);
+        // Authentication may involve a network call. Re-check expiry after it,
+        // under the existing transaction lock, at the actual decision time.
+        const decidedAt = Date.now();
+        const { id } =
+          path === "pairing/approve"
+            ? approveSchema.parse(input)
+            : z.strictObject({ id: z.uuid() }).parse(input);
         const pending =
-          b.pairings.find((p) => p.id === id && p.expires > now) ??
+          b.pairings.find((p) => p.id === id && p.expires > decidedAt) ??
           fail(404, "pairing_ended");
         if (path === "pairing/approve") {
+          const { replace_grant_id } = approveSchema.parse(input);
           if (
-            b.tokens.some(
-              (t) =>
-                t.hash === pending.hash ||
-                (!t.revoked &&
-                  t.expires > now &&
-                  t.name.trim() === pending.name),
-            )
+            pending.replace_grant_id !== replace_grant_id ||
+            (local && replace_grant_id)
           )
+            fail(409, "replacement_conflict");
+          let newScopes = [...scopes];
+          const sameName = (t: any) =>
+            !t.revoked &&
+            t.expires > decidedAt &&
+            t.name.trim() === pending.name;
+          if (replace_grant_id) {
+            const selected = b.tokens.find(
+              (t) =>
+                t.id === replace_grant_id &&
+                sameName(t) &&
+                t.scopes.includes("journal:write"),
+            );
+            if (
+              !selected ||
+              b.tokens.some(
+                (t) =>
+                  t.hash === pending.hash ||
+                  (t.id !== replace_grant_id && sameName(t)),
+              )
+            )
+              fail(409, "replacement_conflict");
+            // Never expand privileges. The new actor owns none of the old
+            // events or receipts; explicit past-date summary permissions are
+            // deliberately not copied. Both changes commit in this transaction.
+            newScopes = scopes.filter((s) => selected.scopes.includes(s));
+            selected.revoked = true;
+            selected.revoked_at = decidedAt;
+          } else if (
+            b.tokens.some((t) => t.hash === pending.hash || sameName(t))
+          ) {
             fail(409, "active_grant");
+          }
           b.tokens.push({
             id: uuid(),
             pairing_id: pending.id,
             name: pending.name,
             hash: pending.hash,
-            scopes: [...scopes],
+            scopes: newScopes,
             summary_dates: [],
             days: 30,
-            expires: now + 30 * 86400000,
+            expires: decidedAt + 30 * 86400000,
             revoked: false,
           });
         }
-        b.pairings = b.pairings.filter((p) => p.id !== id && p.expires > now);
+        b.pairings = b.pairings.filter(
+          (p) => p.id !== id && p.expires > decidedAt,
+        );
         return json({ ok: true });
       }
       if (path === "settings" && get) {

@@ -20,7 +20,9 @@ test("hosted pairing requires owner approval, preserves existing grants, limits 
     hook = join(dir, "mock.cjs");
   const ownerId = randomUUID(),
     session = secret(),
-    old = secret();
+    old = secret(),
+    oldId = randomUUID(),
+    oldDay = "2026-01-10";
   await writeFile(
     db,
     JSON.stringify({
@@ -29,10 +31,15 @@ test("hosted pairing requires owner approval, preserves existing grants, limits 
         sessions: [{ id: hash(session), until: Date.now() + 3600000 }],
         tokens: [
           {
-            id: randomUUID(),
+            id: oldId,
             hash: hash(old),
             name: "Existing agent",
-            scopes: ["journal:write"],
+            scopes: [
+              "journal:write",
+              "journal:correct",
+              "journal:read-summary",
+            ],
+            summary_dates: [oldDay, "2026-01-09"],
             expires: Date.now() + 86400000,
             revoked: false,
           },
@@ -62,7 +69,11 @@ const fake = () => ({ begin: async (fn) => {
     };
     sql.json = (x) => x;
     const result = await fn(sql);
-    if (dirty) fs.writeFileSync(file, JSON.stringify(state));
+    if (dirty) {
+      const fault = file + ".fail";
+      if (fs.existsSync(fault)) { fs.unlinkSync(fault); throw Error("synthetic replacement commit failure"); }
+      fs.writeFileSync(file, JSON.stringify(state));
+    }
     return result;
   } finally { unlock(); }
 }});
@@ -219,11 +230,23 @@ globalThis.fetch = async (url, opts) => {
     fn(s.body);
     await writeFile(db, JSON.stringify(s));
   };
-  const start = (name, token, headers) =>
-    req("pairing/start", { name, credential_hash: hash(token) }, headers);
+  const start = (name, token, headers, replace_grant_id) =>
+    req(
+      "pairing/start",
+      {
+        name,
+        credential_hash: hash(token),
+        ...(replace_grant_id ? { replace_grant_id } : {}),
+      },
+      headers,
+    );
   const status = (id, token) => req("pairing/status", { id }, bearer(token));
-  const approve = (id, headers = owner) =>
-    req("pairing/approve", { id }, headers);
+  const approve = (id, headers = owner, replace_grant_id) =>
+    req(
+      "pairing/approve",
+      { id, ...(replace_grant_id ? { replace_grant_id } : {}) },
+      headers,
+    );
 
   const token = secret();
   assert.equal(
@@ -393,6 +416,8 @@ globalThis.fetch = async (url, opts) => {
   const duplicate = await (await start("Existing agent", secret())).json();
   assert.equal(duplicate.status, "pending");
   assert.equal((await approve(duplicate.id)).status, 409);
+  assert.equal((await approve(duplicate.id, owner, oldId)).status, 409);
+  assert.equal((await worker(old)).status, 200);
   assert.equal(
     (await req("pairing/deny", { id: duplicate.id }, owner)).status,
     200,
@@ -451,6 +476,339 @@ globalThis.fetch = async (url, opts) => {
   assert.equal(blocked.status, 429);
   assert.equal((await blocked.json()).error.code, "pairing_limit");
   assert.equal((await state()).writes, before);
+
+  // Simulate the durable rate window elapsing in the synthetic ledger and a
+  // fresh service process. No real grant or clock modified.
+  await stop();
+  await modify((b) => {
+    b.pairing_budget.until = Date.now() - 1;
+  });
+  await launch();
+  const oldEvent = {
+    ...event,
+    journal_date: oldDay,
+    external_event_id: randomUUID(),
+  };
+  const recordedOld = await worker(old, oldEvent);
+  assert.equal(recordedOld.status, 200);
+  assert.equal(
+    (await req("days/" + oldDay + "/summary", undefined, bearer(old))).status,
+    200,
+  );
+  const oldGrant = (await state()).body.tokens.find((t) => t.id === oldId);
+  assert.equal(oldGrant.revoked, false);
+
+  const wrongId = randomUUID(),
+    randomTargetToken = secret();
+  const randomTargetResponse = await start(
+    "Existing agent",
+    randomTargetToken,
+    undefined,
+    wrongId,
+  );
+  assert.equal(randomTargetResponse.status, 200);
+  const randomTarget = await randomTargetResponse.json();
+  assert.deepEqual(Object.keys(randomTarget).sort(), [
+    "expires",
+    "id",
+    "status",
+  ]);
+  assert(!JSON.stringify(randomTarget).includes(wrongId));
+  assert.equal((await approve(randomTarget.id, owner, wrongId)).status, 409);
+  assert.equal(
+    (await req("pairing/deny", { id: randomTarget.id }, owner)).status,
+    200,
+  );
+  const wrongName = await (
+    await start("Wrong assistant name", secret(), undefined, oldId)
+  ).json();
+  assert.deepEqual(Object.keys(wrongName).sort(), ["expires", "id", "status"]);
+  assert.equal((await approve(wrongName.id, owner, oldId)).status, 409);
+  assert.equal(
+    (await req("pairing/deny", { id: wrongName.id }, owner)).status,
+    200,
+  );
+
+  const deniedReplacementSecret = secret(),
+    deniedReplacement = await (
+      await start("Existing agent", deniedReplacementSecret, undefined, oldId)
+    ).json();
+  assert.equal(
+    (await req("pairing/deny", { id: deniedReplacement.id }, owner)).status,
+    200,
+  );
+  assert.equal(
+    (await status(deniedReplacement.id, deniedReplacementSecret)).status,
+    410,
+  );
+  const expiredReplacementSecret = secret(),
+    expiredReplacement = await (
+      await start("Existing agent", expiredReplacementSecret, undefined, oldId)
+    ).json();
+  await modify((b) => {
+    b.pairings.find((p) => p.id === expiredReplacement.id).expires =
+      Date.now() - 1;
+  });
+  assert.equal(
+    (await approve(expiredReplacement.id, owner, oldId)).status,
+    404,
+  );
+  assert.equal(
+    (await status(expiredReplacement.id, expiredReplacementSecret)).status,
+    410,
+  );
+  assert.equal((await worker(old)).status, 200);
+
+  const replacementSecret = secret(),
+    replacement = await (
+      await start("Existing agent", replacementSecret, undefined, oldId)
+    ).json();
+  assert.deepEqual(Object.keys(replacement).sort(), [
+    "expires",
+    "id",
+    "status",
+  ]);
+  assert(!JSON.stringify(replacement).includes(oldId));
+  const repeated = await (
+    await start("Existing agent", replacementSecret, undefined, oldId)
+  ).json();
+  assert.deepEqual(repeated, replacement);
+  assert.equal(
+    (await start("Existing agent", replacementSecret, undefined, randomUUID()))
+      .status,
+    409,
+  );
+  const competitorSecret = secret(),
+    competitor = await (
+      await start("Existing agent", competitorSecret, undefined, oldId)
+    ).json();
+  assert.equal((await approve(replacement.id)).status, 409);
+  assert.equal(
+    (await approve(replacement.id, owner, randomUUID())).status,
+    409,
+  );
+  assert.equal((await approve(replacement.id, bearer(old), oldId)).status, 403);
+  assert.equal((await worker(old)).status, 200);
+  assert.equal(
+    (await req("connection", undefined, bearer(replacementSecret))).status,
+    401,
+  );
+  const replacementList = (
+    await (await req("settings", undefined, owner)).json()
+  ).pairings;
+  assert.equal(
+    replacementList.find((p) => p.id === replacement.id).replace_grant_id,
+    oldId,
+  );
+  assert(!JSON.stringify(replacementList).includes(hash(replacementSecret)));
+
+  // A failed transaction must leave the original grant and pending request intact.
+  await writeFile(db + ".fail", "");
+  assert.equal((await approve(replacement.id, owner, oldId)).status, 503);
+  assert.equal((await worker(old)).status, 200);
+  assert.equal(
+    (await (await status(replacement.id, replacementSecret)).json()).status,
+    "pending",
+  );
+
+  if (process.env.DAYFOLIO_TEST_SKIP_BROWSER !== "1") {
+    const browser = await chromium.launch();
+    try {
+      const page = await browser.newPage({
+        serviceWorkers: "block",
+        ignoreHTTPSErrors: true,
+        viewport: { width: 320, height: 844 },
+      });
+      const context = page.context();
+      await context.addCookies([
+        {
+          name: "df",
+          value: session,
+          url: origin,
+          secure: true,
+          sameSite: "Strict",
+        },
+      ]);
+      await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+      await page.goto(origin + "/settings#connection");
+      const grantCard = page
+        .locator(".grant")
+        .filter({ hasText: "Existing agent" });
+      await grantCard
+        .getByRole("button", { name: "重新连接", exact: true })
+        .click();
+      const waiting = page.locator(".pairing-waiting");
+      await waiting.waitFor();
+      await page.waitForFunction(
+        async (id) => (await navigator.clipboard.readText()).includes(id),
+        oldId,
+      );
+      const prompt = await page.evaluate(() => navigator.clipboard.readText());
+      assert.match(prompt, /我明确选择重新连接/);
+      assert(!prompt.includes(old));
+      await waiting.getByRole("button", { name: "助手说无法连接？" }).click();
+      assert.match(
+        await waiting.innerText(),
+        /不保证助手能在下次环境重置后保存凭据/,
+      );
+      assert.equal(
+        await page.evaluate(() => document.documentElement.scrollWidth),
+        320,
+      );
+      const replacementCard = page
+        .locator(".pair-step")
+        .filter({ hasText: replacement.id.slice(0, 8) });
+      await replacementCard.waitFor();
+      assert.match(
+        await replacementCard.innerText(),
+        new RegExp(oldId.slice(0, 8)),
+      );
+      assert.match(await replacementCard.innerText(), /批准后旧授权立即停止/);
+      const approvalResponse = page.waitForResponse(
+        (r) =>
+          r.url().endsWith("/api/v1/pairing/approve") &&
+          r.request().method() === "POST",
+      );
+      page.once("dialog", async (d) => {
+        assert(d.message().includes(oldId.slice(0, 8)));
+        assert(d.message().includes(replacement.id.slice(0, 8)));
+        await d.accept();
+      });
+      await replacementCard
+        .getByRole("button", { name: "允许替换并连接" })
+        .click();
+      const response = await approvalResponse;
+      assert.equal(
+        response.status(),
+        200,
+        JSON.stringify(await response.json()),
+      );
+      await page
+        .getByText(
+          "已允许重新连接，旧授权已停止。回到助手的聊天窗口，完成连接检查。",
+        )
+        .waitFor();
+      const staleCard = page
+        .locator(".pair-step")
+        .filter({ hasText: competitor.id.slice(0, 8) });
+      await staleCard.getByText(/已失效、不匹配或有重复同名连接/).waitFor();
+      assert.equal(
+        await staleCard
+          .getByRole("button", { name: "允许替换并连接" })
+          .isDisabled(),
+        true,
+      );
+    } finally {
+      await browser.close();
+    }
+  } else {
+    assert.equal((await approve(replacement.id, owner, oldId)).status, 200);
+  }
+  assert.equal(
+    (await (await req("connection", undefined, bearer(old))).json()).error.code,
+    "grant_revoked",
+  );
+  const newConnection = await (
+    await req("connection", undefined, bearer(replacementSecret))
+  ).json();
+  assert.notEqual(newConnection.grant_id, oldId);
+  assert.deepEqual(
+    [...newConnection.scopes].sort(),
+    [...oldGrant.scopes].sort(),
+  );
+  const newStored = (await state()).body.tokens.find(
+    (t) => t.id === newConnection.grant_id,
+  );
+  assert.deepEqual(newStored.summary_dates, []);
+  assert(!("last_used_at" in newStored));
+  assert.equal(
+    (await (await status(replacement.id, replacementSecret)).json()).grant_id,
+    newConnection.grant_id,
+  );
+  assert.equal(
+    (
+      await req(
+        "days/" + oldDay + "/summary",
+        undefined,
+        bearer(replacementSecret),
+      )
+    ).status,
+    403,
+  );
+  assert.equal(
+    (
+      await req(
+        "events/" + recordedOld.data.event_id,
+        { expected_revision: 1, payload: { volume_ml: 250 } },
+        bearer(replacementSecret),
+        "PATCH",
+      )
+    ).status,
+    403,
+  );
+  assert.equal(
+    (await worker(replacementSecret, oldEvent)).data.error.code,
+    "external_id",
+  );
+  assert.equal((await approve(replacement.id, owner, oldId)).status, 404);
+  assert.equal((await approve(competitor.id, owner, oldId)).status, 409);
+  assert.equal((await status(competitor.id, competitorSecret)).status, 200);
+  assert.equal((await worker(replacementSecret)).status, 200);
+
+  // Reset only the synthetic rate clock/process so the independent contention
+  // scenarios don't hit the intentional abuse caps.
+  await stop();
+  await modify((b) => {
+    b.pairing_budget.until = Date.now() - 1;
+  });
+  await launch();
+  const createRecorder = async (name) =>
+    await (
+      await req("tokens", { name, days: 1, scopes: ["journal:write"] }, owner)
+    ).json();
+  const selectedStale = await createRecorder("Stale target");
+  const staleRequest = await (
+    await start("Stale target", secret(), undefined, selectedStale.id)
+  ).json();
+  assert.equal(
+    (await req("tokens/" + selectedStale.id, {}, owner, "DELETE")).status,
+    200,
+  );
+  assert.equal(
+    (await approve(staleRequest.id, owner, selectedStale.id)).status,
+    409,
+  );
+  const duplicateA = await createRecorder("Duplicate target");
+  const duplicateB = await createRecorder("Duplicate target");
+  const duplicateRequest = await (
+    await start("Duplicate target", secret(), undefined, duplicateA.id)
+  ).json();
+  assert.equal(
+    (await approve(duplicateRequest.id, owner, duplicateA.id)).status,
+    409,
+  );
+  assert.equal((await worker(duplicateA.token)).status, 200);
+  assert.equal((await worker(duplicateB.token)).status, 200);
+  const contested = await createRecorder("Concurrent target");
+  const secrets = [secret(), secret()];
+  const requests = await Promise.all(
+    secrets.map(async (s) =>
+      (await start("Concurrent target", s, undefined, contested.id)).json(),
+    ),
+  );
+  const approvals = await Promise.all(
+    requests.map((p) => approve(p.id, owner, contested.id)),
+  );
+  assert.deepEqual(approvals.map((r) => r.status).sort(), [200, 409]);
+  const winner = approvals.findIndex((r) => r.status === 200),
+    loser = 1 - winner;
+  assert.equal(
+    (await worker(contested.token)).data.error.code,
+    "grant_revoked",
+  );
+  assert.equal((await worker(secrets[winner])).status, 200);
+  assert.equal((await worker(secrets[loser])).status, 401);
+  assert.equal((await worker(replacementSecret)).status, 200);
 });
 
 test("local pairing CLI remains compatible and stopped grants never auto-reissue", async (t) => {
@@ -484,6 +842,16 @@ test("local pairing CLI remains compatible and stopped grants never auto-reissue
   });
   assert.equal(setup.status, 200);
   const cookie = setup.headers.get("set-cookie").split(";")[0];
+  const localReplacement = await fetch(host + "/api/v1/pairing/start", {
+    method: "POST",
+    headers: { origin: host, "content-type": "application/json" },
+    body: JSON.stringify({
+      name: "Local replacement",
+      credential_hash: hash(secret()),
+      replace_grant_id: randomUUID(),
+    }),
+  });
+  assert.equal(localReplacement.status, 400);
   const req = (path, body, method = body === undefined ? "GET" : "POST") =>
     fetch(host + "/api/v1/" + path, {
       method,
