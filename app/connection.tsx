@@ -80,6 +80,8 @@ export default function Connection({
   const skill = service + "/skill.md";
   const manualPrompt = (label: string) =>
     `请连接或更新我的 Dayfolio 私人健康手账（${service}），助手名称：${label}。读取 ${skill} 获取最新规则。先检查你为这一站点和这个助手已保存的授权，若连接正常，不新增授权、不要求我输入连接码，只更新使用规则。若明确返回 401 或授权到期，立即停止同步与重试，告诉我需要重新授权，不得自动切换凭据。没有连接时，请打开你的安全凭据输入框让我填写 Dayfolio 生成的专用连接码（根地址 ${service}，API 根地址 ${service}/api/v1），不要从聊天索要、回显或记录连接码。若无安全凭据工具或无法访问该站点，明确告诉我。完成后只检查连接，不读写日记；已开启自动记录时保留原设置，未开启时询问我是否开启。自动记录开启后，按指南记录我已发生的生活事实和截图，自动对照每日目标，按我要求的时间或对话结束时复盘；如果我已允许漫画生成且你具备图像生成能力，在当天复盘后按 Skill 自动生成并登记漫画，不能重复生成或虚构事实；不重复写入，不记录计划与假设。若我明确重新授权，才验证新授权并恢复同步。`;
+  const hostedPrompt = (label: string) =>
+    `请连接或更新我的 Dayfolio 线上私人手账（${service}），助手名称：${label}。阅读同站 ${skill} 的线上配对规则。先检查你为此站和助手已安全保存的授权；有效就保留，只检查 /connection，不读写日记。${tokens.some((t) => t.name.trim() === label.trim() && !t.revoked && t.expires > Date.now()) ? "这个助手已有有效授权。如果本环境找不到旧凭据，停止，不发起新请求；请先让我明确撤销旧授权，再由我选择连接新助手。" : `本次是我明确选择连接新助手，如果没有旧授权且能安全生成、持久保存随机凭据并发送 HTTPS 请求，按线上配对协议发起请求，仅告诉我 8 位配对编号及此站的授权页面 ${service}/settings#connection；等待我本人核对名称与编号后批准，再完成连接检查。`}无需使用我的 Mac，无需让我复制密钥。不能安全持久保存或调用工具时请如实说明，不要把凭据写入聊天、日志或普通文件，也不要让我开放电脑端口。连接成功后报告授权编号、权限和到期日；保留原自动记录偏好，未开启时才询问是否开启。已撤销、过期、拒绝、或旧配置丢失时，停止同步与重试，不自动重新配对或换用凭据；只有我明确重新授权才开始新请求。按 Skill 记录生活事实、原始截图、复盘和已授权漫画；不记录计划或重复内容。`;
   const [issued, setIssued] = useState<{
       id: string;
       token: string;
@@ -91,13 +93,24 @@ export default function Connection({
     [justRevoked, setJustRevoked] = useState<Grant>();
   const active = tokens.filter((t) => !t.revoked && t.expires > Date.now());
   const [waiting, setWaiting] = useState("");
+  const [waitingUntil, setWaitingUntil] = useState(0);
+  const [waitExpired, setWaitExpired] = useState(false);
   const [copyFailed, setCopyFailed] = useState(false);
   const [showWaitingHelp, setShowWaitingHelp] = useState(false);
   useEffect(() => {
-    if (!waiting) return;
-    const timer = setInterval(() => void refresh(), 3000);
-    return () => clearInterval(timer);
-  }, [waiting, refresh]);
+    if (!waiting || waitExpired) return;
+    const remaining = waitingUntil - Date.now();
+    if (remaining <= 0) {
+      setWaitExpired(true);
+      return;
+    }
+    const deadline = setTimeout(() => setWaitExpired(true), remaining);
+    const timer = setInterval(() => void refresh(), local ? 3000 : 5000);
+    return () => {
+      clearInterval(timer);
+      clearTimeout(deadline);
+    };
+  }, [waiting, waitingUntil, waitExpired, refresh, local]);
   const [creating, setCreating] = useState(false),
     [showSecret, setShowSecret] = useState(false);
   const visibleGrants = active.filter((t) => t.id !== issued?.id);
@@ -121,10 +134,12 @@ export default function Connection({
     return `请连接或更新我的 Dayfolio 本地私人健康手账（${service}），助手名称：${label}。先确认已有授权的本机执行能力且可访问 /api/v1/health；云端无本机桥接时直接说明不能连接，不开放端口。读取 ${skill} 获取最新规则。如果已经为同一站点和助手配置过安全凭据，先核验现有连接，成功即保留，不重复授权。如果我明确选择了手动连接并生成新的连接码，请用已授权的本机安全凭据输入方式保存它（不要把码发到聊天或云端），并验证该连接；否则使用 Dayfolio 提供的本机连接工具（Docker 版确认正确的 Compose 项目）执行 ${command} connect ${alias}。若返回 pending，打开本机授权页面或告诉我地址，核对配对编号前 8 位，等待我在手账里允许连接，再执行同一条 ${command} connect ${alias}；返回 connected 后即完成。不要索要、读取或回显密钥，不要在连接检查时读写日记。若现有授权已撤销、过期或命令要求重新授权，停止同步与重试并告诉我，不得自动忘记连接、更换凭据或重新配对；只有我明确重新授权后再按指南操作。后续使用 ${command} api ${alias} METHOD PATH（JSON 从标准输入传入，写入时把幂等键作为 PATH 之后的参数；附件按指南使用 upload）或 ${command} mcp ${alias}；已有手动连接则保留原通道。连接正常后只报告授权编号、权限、到期日；已开启自动记录时保留原设置，未开启时询问我是否开启。自动记录开启后，按指南记录我已发生的生活事实和截图，自动对照每日目标，按我要求的时间或对话结束时复盘；如果我已允许漫画生成且你具备图像生成能力，在当天复盘后按 Skill 自动生成并登记漫画，不能重复生成或虚构事实；不重复写入，不记录计划与假设。若你没有本机程序执行能力，且安全凭据通道无法访问本机服务，请直接告诉我本地版不受支持；不要让我生成连接码、开放端口或重复尝试。我可以自行选择线上版。若工具不兼容，请说明，不能绕过批准。`;
   };
   const connectionPrompt = (label: string) =>
-    local ? quickPrompt(label) : manualPrompt(label);
+    local ? quickPrompt(label) : hostedPrompt(label);
   async function prepareQuick(label: string) {
     const prompt = connectionPrompt(label);
     setWaiting(prompt);
+    setWaitingUntil(Date.now() + 5 * 60000);
+    setWaitExpired(false);
     setCopyFailed(false);
     setShowWaitingHelp(false);
     try {
@@ -136,6 +151,18 @@ export default function Connection({
   }
   async function decidePairing(p: Pairing, approve: boolean) {
     if (busy) return;
+    if (
+      !local &&
+      approve &&
+      !confirm(
+        "确认助手告诉你的名称和编号是 " +
+          p.name +
+          " · " +
+          p.id.slice(0, 8) +
+          "？仅允许你刚刚发起的请求。",
+      )
+    )
+      return;
     setBusy(true);
     try {
       await api("pairing/" + (approve ? "approve" : "deny"), { id: p.id });
@@ -239,7 +266,7 @@ export default function Connection({
           </button>
         </section>
       )}
-      {local && pairings.length > 0 && (
+      {pairings.length > 0 && (
         <section className="pairing-guide" aria-label="等待确认的连接请求">
           <h3>有新的连接请求</h3>
           <p>
@@ -401,7 +428,11 @@ export default function Connection({
               <p>看到助手的请求后，核对编号并允许连接。</p>
               <div className="pairing-wait-status" role="status">
                 <Clock3 aria-hidden="true" />
-                <span>等待 {name} 发起请求 · 自动检查</span>
+                <span>
+                  {waitExpired
+                    ? "自动检查已暂停，请刷新核对或重新发起。"
+                    : "等待 " + name + " 发起请求 · 自动检查"}
+                </span>
                 <button
                   type="button"
                   aria-label="刷新连接状态"
@@ -452,7 +483,9 @@ export default function Connection({
               <strong>复制文字，发给助手</strong>
               <p>打开你常用的 AI 聊天，把这段文字粘贴给它。</p>
               <CopyButton
-                text={connectionPrompt(issued.name)}
+                text={
+                  local ? quickPrompt(issued.name) : manualPrompt(issued.name)
+                }
                 label="复制连接文字"
               />
             </div>
@@ -502,8 +535,7 @@ export default function Connection({
           onSubmit={(e) => {
             e.preventDefault();
             if (name.trim() && !duplicate) {
-              if (local) void prepareQuick(name.trim());
-              else void authorize(name.trim());
+              void prepareQuick(name.trim());
             }
           }}
         >
@@ -527,7 +559,7 @@ export default function Connection({
               className="green"
               disabled={busy || !name.trim() || duplicate}
             >
-              {busy ? "准备中…" : local ? "复制连接文字" : "开始连接"}
+              {busy ? "准备中…" : "复制连接文字"}
             </button>
             <button
               type="button"
@@ -540,23 +572,23 @@ export default function Connection({
               取消
             </button>
           </div>
-          {local && (
-            <>
-              <small>
-                本地版需要助手能在这台电脑运行连接工具。若助手仅支持在线服务，可选择线上版。
-              </small>
-              <details className="manual-connect">
-                <summary>助手无法自动连接？</summary>
-                <button
-                  type="button"
-                  disabled={busy || !name.trim() || duplicate}
-                  onClick={() => authorize(name.trim())}
-                >
-                  使用连接码
-                </button>
-              </details>
-            </>
-          )}
+          <>
+            <small>
+              {local
+                ? "本地版需要助手能在这台电脑运行连接工具。若助手仅支持在线服务，可选择线上版。"
+                : "线上版不需要电脑开机；助手需要能安全保存自己的凭据。"}
+            </small>
+            <details className="manual-connect">
+              <summary>助手无法自动连接？</summary>
+              <button
+                type="button"
+                disabled={busy || !name.trim() || duplicate}
+                onClick={() => authorize(name.trim())}
+              >
+                使用连接码
+              </button>
+            </details>
+          </>
         </form>
       ) : (
         <button
