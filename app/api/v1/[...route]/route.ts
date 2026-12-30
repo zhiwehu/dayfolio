@@ -18,6 +18,14 @@ import {
   recoveryArchive,
 } from "../../../../lib/backup-restore";
 import { fullBackupManifest } from "../../../../lib/full-backup";
+import {
+  hostedImportLimit,
+  hostedRestorePreview,
+  authorizeHostedRestore,
+  reserveHostedRestore,
+  stageHostedRestore,
+  cancelHostedRestore,
+} from "../../../../lib/hosted-restore.mjs";
 import { randomBytes, randomUUID as uuid } from "node:crypto";
 import sharp from "sharp";
 import { z } from "zod";
@@ -60,6 +68,7 @@ import {
   max,
   accessURL,
   hostedMediaAccess,
+  hostedRestoreObjects,
   uploadURL,
 } from "../../../../lib/store";
 const json = (x: unknown) =>
@@ -120,15 +129,20 @@ async function handle(r: NextRequest) {
       ["backup/import-preview", "backup/import-restore"].includes(path);
     if (
       importing &&
-      (!local ||
-        !post ||
+      (!post ||
         ![
           "backup/import-preview",
           "backup/import-authorize",
           "backup/import-restore",
           "backup/import-recovery-list",
           "backup/import-recovery",
-        ].includes(path))
+          "backup/import-cancel",
+        ].includes(path) ||
+        (!local &&
+          ["backup/import-recovery-list", "backup/import-recovery"].includes(
+            path,
+          )) ||
+        (local && path === "backup/import-cancel"))
     )
       fail(404, "route");
     if (importing && (bearer || r.headers.get("origin") !== origin))
@@ -158,7 +172,13 @@ async function handle(r: NextRequest) {
       fail(429, "rate");
     if (
       Number(r.headers.get("content-length")) >
-      (rawImport ? importLimit : method === "PUT" ? max : 512000)
+      (rawImport
+        ? local
+          ? importLimit
+          : hostedImportLimit
+        : method === "PUT"
+          ? max
+          : 512000)
     )
       fail(413, "size");
     const body = async (limit: number) => {
@@ -183,6 +203,111 @@ async function handle(r: NextRequest) {
             (await body(p === "pairing" ? 2048 : 512000)).toString() || "{}",
           )
         : {};
+    // Hosted restore is deliberately a separate owner-only two-transaction
+    // protocol. Commit the durable reservation before object writes; never
+    // remove staged bytes on an ambiguous DB commit or HTTP response.
+    if (importing && !local) {
+      if (!cookie || r.headers.get("sec-fetch-site") === "cross-site")
+        fail(403, "owner_only");
+      const authenticated = async (
+        b: Parameters<Parameters<typeof transaction>[1]>[0],
+      ) => {
+        const identity = await session(b, cookie);
+        if (!identity) fail(401, "unauthorized");
+        return identity!;
+      };
+      const archiveFromBody = async () => {
+        const bytes = await body(hostedImportLimit);
+        try {
+          return await parseBackup(bytes);
+        } catch {
+          return fail(422, "restore_integrity");
+        }
+      };
+      const sessionHash = hash(cookie);
+      if (path === "backup/import-preview")
+        return await transaction(false, async (b) => {
+          await authenticated(b);
+          return json(
+            hostedRestorePreview(
+              b,
+              await archiveFromBody(),
+              Date.now(),
+              sessionHash,
+            ),
+          );
+        });
+      if (path === "backup/import-authorize") {
+        const parsed = z
+          .strictObject({
+            sha256: z.string().regex(/^[a-f0-9]{64}$/),
+            ticket: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
+            password: z.string().min(1).max(128),
+            confirm: z.literal(true),
+          })
+          .parse(input);
+        return await transaction(true, async (b) => {
+          const identity = await authenticated(b);
+          await login(identity.email || "", parsed.password);
+          return json(
+            authorizeHostedRestore(b, {
+              session: sessionHash,
+              ticket: parsed.ticket,
+              sha256: parsed.sha256,
+            }),
+          );
+        });
+      }
+      if (path === "backup/import-cancel") {
+        const parsed = z
+          .strictObject({
+            password: z.string().min(1).max(128),
+            confirm: z.literal(true),
+          })
+          .parse(input);
+        return await transaction(true, async (b) => {
+          const identity = await authenticated(b);
+          await login(identity.email || "", parsed.password);
+          return json(await cancelHostedRestore(b, hostedRestoreObjects()));
+        });
+      }
+      if (path === "backup/import-restore") {
+        const ticket = z
+          .string()
+          .regex(/^[A-Za-z0-9_-]{43}$/)
+          .parse(r.headers.get("x-dayfolio-import-ticket"));
+        let archive: Awaited<ReturnType<typeof parseBackup>> | undefined;
+        const reserved = await transaction(true, async (b) => {
+          await authenticated(b);
+          archive = await archiveFromBody();
+          return json(
+            reserveHostedRestore(
+              b,
+              { session: sessionHash, ticket, sha256: archive.summary.sha256 },
+              archive,
+            ),
+          );
+        });
+        const result = await reserved.json();
+        if (result.completed) return json(result.receipt);
+        if (!archive) fail(422, "restore_integrity");
+        const prepared = archive!;
+        // Independently recheck the browser session and empty destination
+        // after the reservation commit; a concurrent writer wins and this fails.
+        return await transaction(true, async (b) => {
+          await authenticated(b);
+          return json(
+            await stageHostedRestore(
+              b,
+              { session: sessionHash, ticket, sha256: prepared.summary.sha256 },
+              prepared,
+              hostedRestoreObjects(),
+            ),
+          );
+        });
+      }
+      return fail(404, "route");
+    }
     const startSchema = z.strictObject({
       name: z
         .string()
