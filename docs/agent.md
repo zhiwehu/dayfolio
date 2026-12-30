@@ -30,7 +30,7 @@
 
 适用于已授权本机执行的 Grok Bot、Codex、DSH 等；不要求安装宿主机 Node（Docker 版），也不需要手动传递密钥。只运行已安装 Dayfolio 项目附带的工具，不从外部下载执行脚本。
 
-在「个人设置 → 连接智能体 → 连接新助手」输入独立名称，复制连接文字给助手。它在正确的 Compose 项目中执行：
+在「个人设置 → 连接智能体 → 连接新助手」输入独立名称，复制连接文字给助手。 Windows 客户端（开发/CI 验证阶段）会提供 PowerShell 格式的原生助手命令；按网页给出的完整路径、当前地址和名称执行，不自行转换成 Bash 命令。本机助手凭据由当前 Windows 用户 DPAPI 加密；JSON 和原始二进制附件使用助手进程的标准输入，避免文本管道转换图片字节。退出客户端或地址不匹配会停止连接，重新打开后按当前指令检查。它在正确的 Compose 项目中执行：
 
 ```sh
 docker compose exec -T dayfolio node /app/scripts/connect-agent.mjs connect 'Grok Bot'
