@@ -1,15 +1,18 @@
 "use client";
 import { useState } from "react";
 import { KeyRound, Mail } from "lucide-react";
+import { LocalRecoverySettings } from "./local-recovery";
 
 export default function Account({
   local,
   email,
   pending,
+  recoveryEnabled,
 }: {
   local: boolean;
   email?: string;
   pending?: string;
+  recoveryEnabled?: boolean;
 }) {
   const [mode, setMode] = useState<"email" | "password" | null>(null);
   const [busy, setBusy] = useState(false),
@@ -298,6 +301,9 @@ export default function Account({
         </form>
       )}
       {notice && <p role="status">{notice}</p>}
+      {local && typeof recoveryEnabled === "boolean" && (
+        <LocalRecoverySettings enabled={recoveryEnabled} />
+      )}
     </section>
   );
 }

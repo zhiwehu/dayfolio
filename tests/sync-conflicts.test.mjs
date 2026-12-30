@@ -4,7 +4,7 @@ import { spawn } from "node:child_process";
 import { createServer } from "node:http";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
-import { createHash, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { mkdtemp, rm, readFile, writeFile, mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -428,6 +428,7 @@ test("actual local CLI and MCP recover a lost committed event receipt without re
   const calls = [];
   let fault = null;
   const expiringMedia = randomUUID();
+  const expiringUpload = randomBytes(32).toString("base64url");
   let expiryFixture = false;
   const proxy = createServer(async (req, res) => {
     const chunks = [];
@@ -448,13 +449,17 @@ test("actual local CLI and MCP recover a lost committed event receipt without re
       res.end(
         JSON.stringify({
           media_id: expiringMedia,
-          upload_id: "synthetic",
-          put_url: origin + "/fixture-upload",
+          upload_id: expiringUpload,
+          put_url: origin + "/api/v1/upload/" + expiringUpload,
         }),
       );
       return;
     }
-    if (expiryFixture && route === "/fixture-upload" && req.method === "PUT") {
+    if (
+      expiryFixture &&
+      route === "/api/v1/upload/" + expiringUpload &&
+      req.method === "PUT"
+    ) {
       res.writeHead(200);
       res.end();
       return;
@@ -626,7 +631,9 @@ test("actual local CLI and MCP recover a lost committed event receipt without re
   await writeFile(join(home, "synthetic.png"), Buffer.from([1, 2, 3]));
   const mediaPath = "media/" + expiringMedia + "/complete";
   start = calls.length;
-  const cliExpired = await cli("POST", mediaPath, { upload_id: "synthetic" });
+  const cliExpired = await cli("POST", mediaPath, {
+    upload_id: expiringUpload,
+  });
   assert.equal(cliExpired.code, 1);
   assert.equal(cliExpired.result.status, 410);
   assert.equal(cliExpired.result.code, "expired");

@@ -19,7 +19,7 @@ Record your day by talking to the AI assistant you already use. Dayfolio turns w
 Once connected, your assistant can record actual events, attach the screenshots and photos you share, and summarize progress. Plans are not counted as completed activities.
 
 - **Health journal** — Sleep, weight, drinking water, meals, aerobic and strength exercise, and meditation.
-- **Goals and trends** — Set your own goals, then view progress across days, weeks, and months. Missing records remain unknown, not zero.
+- **Goals and trends** — Set your own goals, then view progress across days, weeks, and months. Missing records remain unknown, not zero. The owner journal gently flags possible duplicate measurements from different assistants within one minute; repeated actual records still count, and no record is automatically merged or removed.
 - **Illustrated daily journal** — Real photos, screenshots, daily notes and comics live together on a single timeline. After daily reflection, a capable assistant can automatically generate a comic when you have authorized it. Dayfolio itself does not call an image model.
 - **Your data, your choice** — Run it on your own computer without cloud accounts, or self-host an HTTPS instance for remote access.
 - **Portable records** — Download a full ZIP backup including original media; export selected dates or a daily PDF.
@@ -58,7 +58,7 @@ cd dayfolio
 docker compose up --build -d --wait
 ```
 
-Open [http://127.0.0.1:3000](http://127.0.0.1:3000). On a fresh installation, choose your own password (at least 12 characters). No cloud account or terminal-generated password is needed for ordinary first-time setup.
+Open [http://127.0.0.1:3000](http://127.0.0.1:3000). On a fresh installation, choose your own password (at least 12 characters). No cloud account or terminal-generated password is needed for ordinary first-time setup. Optionally save a one-time recovery code at setup or in Settings → Account & Security. Keep it privately; it is not part of a backup. If you forget the local password, use the saved code to reset it. Existing sessions and assistant connections are revoked, journal records remain. Without a saved recovery code, there is no in-app local password reset.
 
 To update:
 

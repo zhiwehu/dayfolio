@@ -9,7 +9,11 @@ import {
   rm,
   chmod,
 } from "node:fs/promises";
-import { readFileSync } from "node:fs";
+import {
+  directLoopbackTransport,
+  localOrigin,
+  readBounded,
+} from "./local-transport.mjs";
 import { homedir } from "node:os";
 import { join, resolve, relative, isAbsolute, sep } from "node:path";
 import { spawn } from "node:child_process";
@@ -21,10 +25,11 @@ import {
   terminalGrant,
 } from "./agent-request.mjs";
 let [command, name, method, path, idempotency] = process.argv.slice(2);
-const base = new URL(
+const base = localOrigin(
   process.env.DAYFOLIO_URL ||
     "http://127.0.0.1:" + (process.env.PORT || "3000"),
-).origin;
+);
+const localTransport = directLoopbackTransport(base);
 const root = resolve(process.env.DAYFOLIO_HOME || join(homedir(), ".dayfolio"));
 const digest = (v) => createHash("sha256").update(v).digest("hex");
 const fromCwd = relative(process.cwd(), root);
@@ -146,6 +151,7 @@ async function call(
     eventKey: auth ? key : undefined,
     eventCount: Array.isArray(data) ? data.length : 1,
     eventBatch: Array.isArray(data),
+    transport: localTransport,
   }));
   if (!response.ok) {
     const terminal = auth && terminalGrant(response.status, result.error?.code);
@@ -283,17 +289,20 @@ try {
           chunks.push(chunk);
         }
         if (!size) throw Error("Invalid upload arguments");
-        const result = await fetch(base + "/api/v1/upload/" + uploadId, {
-          method: "PUT",
-          redirect: "error",
-          signal: AbortSignal.timeout(60000),
-          headers: {
-            "Content-Type": mime,
-            Origin: base,
-            Authorization: "Bearer " + state.token,
+        const result = await localTransport(
+          base + "/api/v1/upload/" + uploadId,
+          {
+            method: "PUT",
+            redirect: "error",
+            signal: AbortSignal.timeout(60000),
+            headers: {
+              "Content-Type": mime,
+              Origin: base,
+              Authorization: "Bearer " + state.token,
+            },
+            body: Buffer.concat(chunks),
           },
-          body: Buffer.concat(chunks),
-        });
+        );
         if (result.status === 401) {
           state.stopped = true;
           await save();
@@ -325,7 +334,11 @@ try {
         const data =
           method === "GET"
             ? undefined
-            : JSON.parse(readFileSync(0, "utf8") || "{}");
+            : JSON.parse(
+                new TextDecoder("utf-8", { fatal: true }).decode(
+                  await readBounded(process.stdin, 512000),
+                ) || "{}",
+              );
         output(await call(path, data, method, true, idempotency));
       } else
         throw Error("Use start, finish, check, api, upload, mcp or forget.");
