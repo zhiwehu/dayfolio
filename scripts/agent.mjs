@@ -2,7 +2,12 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
 import { createHash } from "node:crypto";
-import { setTimeout as wait } from "node:timers/promises";
+import {
+  agentRequest,
+  RequestUnconfirmed,
+  unconfirmedResult,
+  terminalGrant,
+} from "./agent-request.mjs";
 import { realpath, stat, readFile } from "node:fs/promises";
 import { resolve, basename, sep } from "node:path";
 import { parseVersion } from "./release-version.mjs";
@@ -34,40 +39,42 @@ class Failure extends Error {}
 let endedGrant;
 async function request(path, data, method = data ? "POST" : "GET", key) {
   if (endedGrant) throw new Failure(endedGrant);
-  for (let i = 0; i < 4; i++) {
-    const r = await fetch(base + "/api/v1/" + path, {
+  let r, result;
+  try {
+    ({ response: r, result } = await agentRequest(base + "/api/v1/" + path, {
       method,
-      redirect: "error",
-      signal: AbortSignal.timeout(30000),
       headers: {
         Authorization: "Bearer " + env.DAYFOLIO_TOKEN,
         "Content-Type": "application/json",
         ...(key ? { "Idempotency-Key": key } : {}),
       },
       body: JSON.stringify(data),
-    }).catch(() => null);
-    if (r?.ok) return r.json();
-    if (r && r.status < 500 && r.status !== 429) {
-      const err = (await r.json().catch(() => null))?.error;
-      const detail = JSON.stringify({
-        status: r.status,
-        code: err?.code,
-        request_id: err?.request_id,
-        ...(r.status === 401
-          ? {
-              stop_sync: true,
-              message:
-                "Dayfolio 授权已失效。停止自动记录、复盘及重试，告知用户。请等待新的独立授权并重新启动连接；不得换用其他凭据继续写入。",
-            }
-          : {}),
-      });
-      if (r.status === 401) endedGrant = detail;
-      throw new Failure(detail);
-    }
-    if (method === "PATCH") break;
-    if (i < 3) await wait(500 * 2 ** i + Math.floor(Math.random() * 300));
+      eventKey: key,
+      eventCount: Array.isArray(data) ? data.length : 1,
+      eventBatch: Array.isArray(data),
+    }));
+  } catch (error) {
+    if (error instanceof RequestUnconfirmed)
+      throw new Failure(JSON.stringify(unconfirmedResult(error.replaySafe)));
+    throw error;
   }
-  throw new Failure("待重试。先读回核对，重发时保留原始消息 ID 和请求内容。");
+  if (r.ok) return result;
+  const err = result?.error;
+  const terminal = terminalGrant(r.status, err?.code);
+  const detail = JSON.stringify({
+    status: r.status,
+    code: err?.code,
+    request_id: err?.request_id,
+    ...(terminal
+      ? {
+          stop_sync: true,
+          message:
+            "Dayfolio 授权已失效。停止自动记录、复盘及重试，告知用户。请等待新的独立授权并重新启动连接；不得换用其他凭据继续写入。",
+        }
+      : {}),
+  });
+  if (terminal) endedGrant = detail;
+  throw new Failure(detail);
 }
 function register(name, description, inputSchema, fn) {
   server.registerTool(name, { description, inputSchema }, async (args) => {
