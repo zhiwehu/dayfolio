@@ -4,6 +4,10 @@ import {
   pendingCleanup,
 } from "../../../../lib/media-cleanup";
 import { journalView } from "../../../../lib/journal-view";
+import {
+  reserveHostedUpload,
+  uploadLifetimeMs,
+} from "../../../../lib/upload-reservations";
 import { NextRequest, NextResponse } from "next/server";
 import {
   canRestore,
@@ -1488,13 +1492,23 @@ async function handle(r: NextRequest) {
           if (data.kind === "avatar_reference") allow();
           const upload_id = secret(),
             mid = uuid();
+          // Existing transaction is a write with the owner row lock. Limit
+          // new signed capabilities before signing; expose the URL only after
+          // the reservation and media metadata commit together.
+          const reservations = local
+            ? undefined
+            : reserveHostedUpload(b, actor, upload_id, data.size, now);
+          const put_url = local
+            ? origin + "/api/v1/upload/" + upload_id
+            : await uploadURL(upload_id, data.mime_type, data.size, now);
+          if (reservations) b.upload_reservations = reservations;
           b.media.push({
             ...data,
             dates: [data.journal_date],
             actors: [actor],
             upload_id,
             id: mid,
-            expires: now + 300000,
+            expires: now + uploadLifetimeMs,
             received_at: new Date().toISOString(),
           });
           mediaCleanupDue = b.media_cleanup.some((entry) => entry.after <= now);
@@ -1502,9 +1516,7 @@ async function handle(r: NextRequest) {
             media_id: mid,
             upload_id,
             expires_in: 300,
-            put_url: local
-              ? origin + "/api/v1/upload/" + upload_id
-              : await uploadURL(upload_id, data.mime_type, data.size),
+            put_url,
           });
         }
         allow(op === "complete" ? "media:write" : undefined);

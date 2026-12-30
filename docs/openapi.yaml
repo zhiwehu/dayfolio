@@ -305,7 +305,7 @@ paths:
   /media/init:
     post:
       operationId: initUpload
-      description: media:write. PUT bytes to put_url without Bearer or Cookie. Use declared Content-Type and Content-Length.
+      description: media:write. PUT bytes to put_url without Bearer or Cookie. Use declared Content-Type and Content-Length. Hosted active staging permits are bounded per owner and grant; completed, aliased, revoked or deleted permits count until expiry.
       requestBody:
         required: true
         content:
@@ -335,6 +335,8 @@ paths:
                   upload_id: {type: string}
                   expires_in: {type: integer}
                   put_url: {type: string, format: uri}
+        '429': {description: upload_reservation_limit or request rate limit; no new upload URL}
+        '413': {description: upload_bytes_limit or request too large; no new upload URL}
         default: {$ref: '#/components/responses/Error'}
   /media/{id}/complete:
     parameters: [{$ref: '#/components/parameters/id'}]

@@ -149,7 +149,7 @@ printf 'Authorization: Bearer %s\n' "$DAYFOLIO_TOKEN" | curl -fsS -H @- "$DAYFOL
 ## 修订、证据与复盘
 
 - PATCH /events/{id} 提供 expected_revision 和修正字段。payload 整体替换。冲突先读摘要，核实新事实再决定是否更新，不盲目覆盖。
-- 上传前对实际字节算 SHA-256 小写十六进制。POST /media/init，记录 media_id、upload_id。向返回的 put_url 在五分钟内 PUT 原始字节，仅带正确 Content-Type 和长度，**不转发 Authorization 或 Cookie**。只接受配置的本机端点或可信私桶主机。POST /media/{id}/complete 提交 upload_id。以返回的 media_id 为准，同类别重复文件会复用 ID。POST /events/{id}/media 关联同日已验证照片或截图，可重试。原图缺失应列为 missing source 单独报告。
+- 上传前对实际字节算 SHA-256 小写十六进制。POST /media/init，记录 media_id、upload_id。向返回的 put_url 在五分钟内 PUT 原始字节，仅带正确 Content-Type 和长度，**不转发 Authorization 或 Cookie**。只接受配置的本机端点或可信私桶主机。POST /media/{id}/complete 提交 upload_id。以返回的 media_id 为准，同类别重复文件会复用 ID。POST /events/{id}/media 关联同日已验证照片或截图，可重试。原图缺失应列为 missing source 单独报告。 线上新上传地址受每个手账及连接的活跃签名额度限制：所有手账合计最多 32 个 / 256 MiB，每个助手最多 8 个 / 64 MiB（单文件上限不变）。已完成、去重、撤销连接或删除照片的签名地址仍计入直至过期。命中 upload_reservation_limit (429) 或 upload_bytes_limit (413) 时，不产生新上传地址；等待已有地址过期后再尝试，不要立即循环初始化、切换授权或假称上传成功。已有上传仍可正常完成，仅需原有有效授权。
 - 写完关联后取最新 source_revision。POST /days/{date}/review 提交 title、daily_summary、reflection、next_steps、source_revision 和 expected_review_revision。摘要同时提供两种版本，事实版本只随日记事实变更，复盘版本只随不同复盘保存变化。完全相同当前复盘可重放而不增加版本。旧客户端省略 expected_review_revision 仅允许首次复盘或旧事实已变化后的首次更新；同事实不同复盘返回 409 review_conflict，不自动覆盖或仅换版本重试。无摘要权限的写入方可用最近事实回执首次保存；发生复盘冲突应停下由用户决定。
 - 本人肖像漫画只用经批准的角色版本与有依据的事件。由所有者单独提供 character_version。肖像、截图、病历不默认发给生成服务。先按 comic 上传整图，再 POST /days/{date}/comics。panels 按阅读顺序列出 caption、time 和非空 linked_event_ids。只采用真实事件，环境示意。禁止向未授权模型发送原始资料。
 - 每批核对期望日期、回执 ID、累计量和版本。摘要不含原图。原图核验由所有者下载或运行备份工具完成。不要将待确认或失败上报为同步完成。

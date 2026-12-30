@@ -35,4 +35,4 @@ description: Connect a Dayfolio journal, record confirmed personal events, compa
 6. 用户要求复盘或已授权的收尾任务触发时，先读当日摘要，结合已知事实、目标和最新 source_revision 写入 title、daily_summary、reflection、next_steps；同时把摘要的 review_revision（0 表示暂无复盘）作为 expected_review_revision 提交。完全相同的当前复盘可重放；409 stale / review_conflict 先核对，不自动替换已存在的不同复盘，也不只换版本盲目覆盖。由用户决定是否更新。给一项可行建议，无依据不补写。
 7. 用户已允许漫画生成且助手具备图像生成能力时，完成当日（尤其晚间）复盘后，自动根据当天已核实的真实片段生成并登记一幅漫画；选择合适的分镜并引用自身事件 ID。已有当日有效漫画则不重复生成，除非用户要求更新。能力不足、授权缺失或事实不足时如实说明，不虚构、不调用未经授权的图像服务。
 
-只上传用户明确交给手账的照片。使用 attach_image 或按 OpenAPI 初始化、上传、完成并关联，上传临时地址不得携带授权头或 Cookie。漫画只用已核实事件和获准的生成服务，遵守 comic_brief，肖像需单独同意。
+只上传用户明确交给手账的照片。使用 attach_image 或按 OpenAPI 初始化、上传、完成并关联，上传临时地址不得携带授权头或 Cookie。在线新上传地址若返回 upload_reservation_limit (429) 或 upload_bytes_limit (413)，等待已有签名地址失效再有限重试，不要立即循环初始化或换授权。已完成或去重的地址在到期之前仍占额度。漫画只用已核实事件和获准的生成服务，遵守 comic_brief，肖像需单独同意。
