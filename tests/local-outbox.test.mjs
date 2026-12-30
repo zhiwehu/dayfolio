@@ -1,3 +1,4 @@
+import { startFixtureServer } from "./local-server-fixture.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
@@ -636,45 +637,19 @@ test("queue caps and private paths fail closed; event validation is compatible w
 
 test("queue writes only the actual local server event endpoint after owner approval", async (t) => {
   const root = await realpath(await mkdtemp(join(tmpdir(), "df-outbox-real-")));
-  const probe = createServer();
-  probe.listen(0, "127.0.0.1");
-  await once(probe, "listening");
-  const port = probe.address().port;
-  await new Promise((r) => probe.close(r));
-  const origin = "http://127.0.0.1:" + port,
+  const fixture = await startFixtureServer({ home: root });
+  const { port, origin } = fixture,
     base = origin + "/api/v1/";
   const env = {
     ...process.env,
     DAYFOLIO_HOME: root,
     DAYFOLIO_URL: origin,
-    PORT: String(port),
+    PORT: port,
   };
-  const local = spawn(process.execPath, ["scripts/local.mjs"], {
-    env,
-    stdio: "ignore",
-  });
   t.after(async () => {
-    if (local.exitCode === null) {
-      const done = once(local, "exit");
-      local.kill("SIGTERM");
-      await done;
-    }
+    await fixture.close();
     await rm(root, { recursive: true, force: true });
   });
-  let ready = false;
-  for (let i = 0; i < 100; i++) {
-    if (local.exitCode !== null) throw Error("synthetic server failed");
-    if (
-      await fetch(base + "health")
-        .then((r) => r.ok)
-        .catch(() => false)
-    ) {
-      ready = true;
-      break;
-    }
-    await new Promise((r) => setTimeout(r, 150));
-  }
-  assert(ready);
   const setup = await fetch(base + "setup", {
     method: "POST",
     headers: { origin, "content-type": "application/json" },

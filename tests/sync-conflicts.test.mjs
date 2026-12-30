@@ -8,7 +8,7 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { mkdtemp, rm, readFile, writeFile, mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { setTimeout as wait } from "node:timers/promises";
+import { startFixtureServer } from "./local-server-fixture.mjs";
 import { zipSync, strToU8 } from "fflate";
 
 const hash = (data) => createHash("sha256").update(data).digest("hex");
@@ -25,9 +25,6 @@ const event = (external_event_id, journal_date = day) => ({
 });
 async function journal(t) {
   const dir = await mkdtemp(join(tmpdir(), "df-sync-"));
-  const port = String(46000 + Math.floor(Math.random() * 4000));
-  const origin = "http://127.0.0.1:" + port,
-    base = origin + "/api/v1/";
   const hook = join(dir, "fault.cjs"),
     failFile = join(dir, "fail-next-book-rename");
   await writeFile(
@@ -44,30 +41,16 @@ promise.rename = async function(src,dst) {
 require("node:module").syncBuiltinESMExports();
 `,
   );
-  const child = spawn(process.execPath, ["scripts/local.mjs"], {
-    env: {
-      ...process.env,
-      DAYFOLIO_HOME: dir,
-      PORT: port,
-      NODE_OPTIONS: "--require=" + hook,
-    },
-    stdio: "inherit",
+  const fixture = await startFixtureServer({
+    home: dir,
+    env: { NODE_OPTIONS: "--require=" + hook },
   });
+  const { origin } = fixture,
+    base = origin + "/api/v1/";
   t.after(async () => {
-    child.kill("SIGTERM");
-    await wait(500);
+    await fixture.close();
     await rm(dir, { recursive: true, force: true });
   });
-  for (let i = 0; i < 100; i++) {
-    if (child.exitCode !== null) throw Error("start failed");
-    if (
-      await fetch(base + "health")
-        .then((r) => r.ok)
-        .catch(() => false)
-    )
-      break;
-    await wait(150);
-  }
   const password = randomUUID();
   const setup = await fetch(base + "setup", {
     method: "POST",

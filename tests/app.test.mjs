@@ -4,7 +4,7 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import { writeFile } from "node:fs/promises";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { spawn, execFile } from "node:child_process";
+import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { unzipSync, strFromU8 } from "fflate";
 import { verify, restore } from "../scripts/snapshot.mjs";
@@ -15,33 +15,22 @@ import { randomUUID, createHash } from "node:crypto";
 import { setTimeout as wait } from "node:timers/promises";
 import sharp from "sharp";
 import { chromium } from "playwright";
-const port = String(40000 + Math.floor(Math.random() * 10000)),
-  origin = "http://127.0.0.1:" + port,
-  base = origin + "/api/v1/";
+import { startFixtureServer } from "./local-server-fixture.mjs";
 const day = new Date(Date.now() + 28800000).toISOString().slice(0, 10),
   path = "days/" + day;
 const digest = (b) => createHash("sha256").update(b).digest("hex");
 test("isolated local production server", async (t) => {
   const dir = await mkdtemp(join(tmpdir(), "df-check-"));
-  const child = spawn(process.execPath, ["scripts/local.mjs"], {
-    env: { ...process.env, DAYFOLIO_DEMO: "1", DAYFOLIO_HOME: dir, PORT: port },
-    stdio: "inherit",
+  const fixture = await startFixtureServer({
+    home: dir,
+    env: { DAYFOLIO_DEMO: "1" },
   });
+  const { port, origin } = fixture,
+    base = origin + "/api/v1/";
   t.after(async () => {
-    child.kill("SIGTERM");
-    await wait(500);
+    await fixture.close();
     await rm(dir, { recursive: true, force: true });
   });
-  for (let i = 0; i < 100; i++) {
-    if (child.exitCode !== null) throw Error("start failed");
-    if (
-      await fetch(base + "health")
-        .then((r) => r.ok)
-        .catch(() => false)
-    )
-      break;
-    await wait(150);
-  }
   const skill = await readFile("skills/dayfolio/SKILL.md", "utf8");
   await t.test(
     "public setup resources match the packaged skill and API contract",
@@ -1529,31 +1518,12 @@ test("isolated local production server", async (t) => {
         }
         // Boot the recovered journal in a fresh isolated port and verify it can
         // actually authenticate, browse records, and retrieve original media.
-        const restoredPort = String(51000 + Math.floor(Math.random() * 9000));
-        const restoredOrigin = "http://127.0.0.1:" + restoredPort;
-        const restoredServer = spawn(process.execPath, ["scripts/local.mjs"], {
-          env: {
-            ...process.env,
-            DAYFOLIO_HOME: restored,
-            DAYFOLIO_DEMO: "1",
-            PORT: restoredPort,
-          },
-          stdio: "ignore",
+        const restoredServer = await startFixtureServer({
+          home: restored,
+          env: { DAYFOLIO_DEMO: "1" },
         });
+        const restoredOrigin = restoredServer.origin;
         try {
-          let healthy = false;
-          for (let i = 0; i < 100; i++) {
-            if (
-              await fetch(restoredOrigin + "/api/v1/health")
-                .then((r) => r.ok)
-                .catch(() => false)
-            ) {
-              healthy = true;
-              break;
-            }
-            await wait(100);
-          }
-          assert(healthy);
           const newPassword = (
             await readFile(join(restored, "password.txt"), "utf8")
           ).trim();
@@ -1586,8 +1556,7 @@ test("isolated local production server", async (t) => {
             ready.sha256,
           );
         } finally {
-          restoredServer.kill("SIGTERM");
-          await wait(500);
+          await restoredServer.close();
         }
         assert.equal(
           await page.evaluate(() => document.documentElement.scrollWidth),
