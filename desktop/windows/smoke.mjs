@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import {
+  cpSync,
   existsSync,
   readFileSync,
   readdirSync,
@@ -13,6 +14,7 @@ import { setTimeout as wait } from "node:timers/promises";
 import { chromium } from "playwright";
 import { unzipSync } from "fflate";
 import sharp from "sharp";
+import { packageFingerprint } from "./package-fingerprint.mjs";
 
 // Run only on a fresh, disposable Windows CI account; never overwrite an existing journal.
 assert.equal(process.platform, "win32");
@@ -20,12 +22,20 @@ assert.equal(process.env.GITHUB_ACTIONS, "true");
 assert(process.env.LOCALAPPDATA && process.argv[2]);
 const home = join(process.env.LOCALAPPDATA, "Dayfolio Desktop");
 assert(!existsSync(home), "Refuse to use an existing Windows journal");
-let root = resolve(process.argv[2]);
-assert(root.includes("测试空间"), "Test spaces and non-ASCII package path");
+const artifact = resolve(process.argv[2]);
+assert(artifact.includes("测试空间"), "Test spaces and non-ASCII package path");
+// Exercise a byte-identical copy, never modify or run the upload artifact.
+let root = join(dirname(artifact), "Dayfolio 测试副本");
+assert(!existsSync(root), "Smoke package destination already exists");
+const artifactFingerprint = packageFingerprint(artifact);
+cpSync(artifact, root, { recursive: true, errorOnExist: true, force: false });
+assert.deepEqual(packageFingerprint(root), artifactFingerprint, "Smoke copy differs from release candidate");
+console.log("Verified complete smoke package copy:", artifactFingerprint);
 let child,
   browser,
   origin,
   cookie,
+  servicePid,
   launched = false;
 const marker = join(home, "desktop-running.json");
 const password = randomUUID();
@@ -72,6 +82,8 @@ async function launch() {
           .catch(() => false)
       ) {
         origin = target;
+        servicePid = Number(running.Pid);
+        assert(Number.isSafeInteger(servicePid) && servicePid > 0);
         // The actual packaged Node service must not have a wildcard listener.
         const ips = execFileSync(
           "powershell.exe",
@@ -95,6 +107,35 @@ async function launch() {
   }
   throw Error("Packaged Windows app failed readiness");
 }
+function processAlive(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    if (error.code === "ESRCH") return false;
+    throw error;
+  }
+}
+async function waitForPidExit(pid) {
+  assert(Number.isSafeInteger(pid) && pid > 0);
+  for (let i = 0; i < 40 && processAlive(pid); i++) await wait(250);
+  assert(!processAlive(pid), "Packaged Node process survived launcher exit");
+}
+async function relocate(source, destination) {
+  assert(!existsSync(destination), "Upgrade path already exists");
+  for (let attempt = 0; attempt < 20; attempt++) {
+    try {
+      renameSync(source, destination);
+      return;
+    } catch (error) {
+      // A real process-exit assertion precedes this; transient scanner/OS
+      // file locks may persist for a short time after the process has exited.
+      if (!["EPERM", "EBUSY", "EACCES"].includes(error.code) || attempt === 19)
+        throw error;
+      await wait(250);
+    }
+  }
+}
 async function quit() {
   if (!child) return;
   execFileSync(join(root, "Dayfolio.exe"), ["--quit"], {
@@ -107,6 +148,7 @@ async function quit() {
     null,
     "Native quit did not terminate launcher",
   );
+  await waitForPidExit(servicePid);
   assert(!existsSync(marker), "Running marker should be removed");
   assert(
     !(await fetch(origin + "/api/v1/health", {
@@ -283,7 +325,7 @@ try {
   assert.throws(() => helper("connect", profile));
   // Rename the complete package to emulate an upgrade to a different installation path.
   const updated = join(dirname(root), "Dayfolio 更新");
-  renameSync(root, updated);
+  await relocate(root, updated);
   root = updated;
   const second = await launch();
   assert.equal(
@@ -335,7 +377,10 @@ try {
   await quit();
   // Reopen after a forced launcher termination: Job closes, no service survives.
   const crash = await launch();
+  const crashedLauncherPid = child.pid;
   child.kill();
+  await waitForPidExit(crashedLauncherPid);
+  await waitForPidExit(crash.Pid);
   for (let i = 0; i < 40; i++) {
     if (
       !(await fetch(origin + "/api/v1/health", {
@@ -359,9 +404,11 @@ try {
   await req("login", { password });
   assert.equal((await req("days/" + day)).events.length, 1);
   await quit();
-  // Restore original artifact location for CI upload; data remains outside it.
-  renameSync(root, resolve(process.argv[2]));
-  root = resolve(process.argv[2]);
+  // CI uploads the untouched original candidate, not the exercised copy or data.
+  await browser.close();
+  browser = undefined;
+  assert.deepEqual(packageFingerprint(artifact), artifactFingerprint, "Release candidate changed during smoke");
+  console.log("Untouched CI package fingerprint:", artifactFingerprint);
   console.log(
     "PASS: native Windows launch, private loopback, browser first setup, DPAPI credential, pairing, backup/restore, relocation/reopen, quit and crash survival",
   );
