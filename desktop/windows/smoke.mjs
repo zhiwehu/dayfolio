@@ -6,6 +6,7 @@ import {
   readdirSync,
   renameSync,
   rmSync,
+  writeSync,
 } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { spawn, execFileSync } from "node:child_process";
@@ -16,6 +17,29 @@ import { unzipSync } from "fflate";
 import sharp from "sharp";
 import { packageFingerprint } from "./package-fingerprint.mjs";
 
+// Synchronous markers distinguish a failed dependency install, native host exit,
+// hashing/copy failure, and UI assertion without logging credentials or diary data.
+let phase = "startup";
+function stage(value) {
+  phase = value;
+  writeSync(1, "WINDOWS_SMOKE " + phase + "\n");
+}
+process.on("uncaughtExceptionMonitor", (error) => {
+  writeSync(
+    2,
+    "WINDOWS_SMOKE failed at " +
+      phase +
+      " (" +
+      error.name +
+      ", " +
+      (error.code || "no-code") +
+      ")\n",
+  );
+});
+process.on("exit", (code) => {
+  if (code) writeSync(2, "WINDOWS_SMOKE exit " + code + " at " + phase + "\n");
+});
+stage("validate isolated account and source artifact");
 // Run only on a fresh, disposable Windows CI account; never overwrite an existing journal.
 assert.equal(process.platform, "win32");
 assert.equal(process.env.GITHUB_ACTIONS, "true");
@@ -27,9 +51,16 @@ assert(artifact.includes("测试空间"), "Test spaces and non-ASCII package pat
 // Exercise a byte-identical copy, never modify or run the upload artifact.
 let root = join(dirname(artifact), "Dayfolio 测试副本");
 assert(!existsSync(root), "Smoke package destination already exists");
+stage("fingerprint original package");
 const artifactFingerprint = packageFingerprint(artifact);
+stage("copy package");
 cpSync(artifact, root, { recursive: true, errorOnExist: true, force: false });
-assert.deepEqual(packageFingerprint(root), artifactFingerprint, "Smoke copy differs from release candidate");
+stage("fingerprint copied package");
+assert.deepEqual(
+  packageFingerprint(root),
+  artifactFingerprint,
+  "Smoke copy differs from release candidate",
+);
 console.log("Verified complete smoke package copy:", artifactFingerprint);
 let child,
   browser,
@@ -184,9 +215,11 @@ async function req(
   return response.json();
 }
 try {
+  stage("native launcher and loopback startup");
   const first = await launch();
   const originalOrigin = origin;
   assert.equal((await fetch(origin + "/api/v1/settings")).status, 401);
+  stage("browser first password setup");
   browser = await chromium.launch();
   const page = await browser.newPage({
     viewport: { width: 1100, height: 800 },
@@ -228,6 +261,7 @@ try {
         quote(profile),
     ),
   );
+  stage("native credential and owner pairing");
   const pending = helper("connect", profile);
   assert.equal(pending.status, "pending");
   const pairing = (await req("settings")).pairings.find(
@@ -249,6 +283,7 @@ try {
     readFileSync(join(home, "agent-links", files[0]), "utf8"),
     /^DPAPI1:[A-Za-z0-9+/=]+$/,
   );
+  stage("synthetic event and media");
   const event = {
     schema_version: "1.0",
     timezone: "Asia/Shanghai",
@@ -308,6 +343,7 @@ try {
     assert.deepEqual(Buffer.from(await response.arrayBuffer()), png);
   };
   await checkImage();
+  stage("browser ZIP export");
   // Real browser export produces ZIP bytes; verify exact synthetic attachment.
   await page.goto(origin + "/settings#data");
   const backup = page.locator(".full-backup");
@@ -324,6 +360,7 @@ try {
   await quit();
   assert.throws(() => helper("connect", profile));
   // Rename the complete package to emulate an upgrade to a different installation path.
+  stage("normal quit and package relocation");
   const updated = join(dirname(root), "Dayfolio 更新");
   await relocate(root, updated);
   root = updated;
@@ -338,26 +375,23 @@ try {
   assert.equal((await req("days/" + day)).events.length, 1);
   assert.equal(helper("connect", profile).grant_id, grant.grant_id);
   await checkImage();
+  stage("owner-approved ZIP replacement and revoked grant");
   // Actual signed-in browser restore with explicit replacement and password.
-  await page
-    .context()
-    .addCookies([
-      {
-        name: cookie.split("=")[0],
-        value: cookie.slice(cookie.indexOf("=") + 1),
-        url: origin,
-      },
-    ]);
+  await page.context().addCookies([
+    {
+      name: cookie.split("=")[0],
+      value: cookie.slice(cookie.indexOf("=") + 1),
+      url: origin,
+    },
+  ]);
   await page.goto(origin + "/settings#data");
   const panel = page.locator(".backup-import");
   await panel.getByText("导入完整手账").click();
-  await panel
-    .locator('input[type="file"]')
-    .setInputFiles({
-      name: "synthetic.zip",
-      mimeType: "application/zip",
-      buffer: archive,
-    });
+  await panel.locator('input[type="file"]').setInputFiles({
+    name: "synthetic.zip",
+    mimeType: "application/zip",
+    buffer: archive,
+  });
   await panel.getByText("备份校验通过", { exact: true }).waitFor();
   await panel
     .getByRole("button", { name: "替换当前手账", exact: true })
@@ -375,6 +409,7 @@ try {
   await checkImage();
   assert.throws(() => helper("connect", profile));
   await quit();
+  stage("forced launcher termination and durable recovery");
   // Reopen after a forced launcher termination: Job closes, no service survives.
   const crash = await launch();
   const crashedLauncherPid = child.pid;
@@ -404,10 +439,15 @@ try {
   await req("login", { password });
   assert.equal((await req("days/" + day)).events.length, 1);
   await quit();
+  stage("verify immutable original package");
   // CI uploads the untouched original candidate, not the exercised copy or data.
   await browser.close();
   browser = undefined;
-  assert.deepEqual(packageFingerprint(artifact), artifactFingerprint, "Release candidate changed during smoke");
+  assert.deepEqual(
+    packageFingerprint(artifact),
+    artifactFingerprint,
+    "Release candidate changed during smoke",
+  );
   console.log("Untouched CI package fingerprint:", artifactFingerprint);
   console.log(
     "PASS: native Windows launch, private loopback, browser first setup, DPAPI credential, pairing, backup/restore, relocation/reopen, quit and crash survival",
