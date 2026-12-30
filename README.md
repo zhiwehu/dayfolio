@@ -44,7 +44,9 @@ All three editions use the same logical journal format but have separate data st
 
 This 1.0.0 installer contains the source through PR #12, not later main-branch updates. Do not bypass macOS security warnings.
 
-The app uses its own private data directory in Application Support, separate from Docker and the Node.js installation. It does not automatically import an existing journal. Use a full backup to migrate into a fresh journal. Windows and Intel Mac desktop builds are not released.
+The app uses its own private data directory in Application Support, separate from Docker and the Node.js installation. It does not automatically import an existing journal. Use a full backup to migrate into a fresh journal. Intel Mac desktop builds are not released.
+
+**Windows x64 desktop:** Windows 11 is the initial target; Windows 10 compatibility requires testing on a still-supported installation. A native Windows launcher is available for development and CI validation (see [Windows desktop build and test notes](desktop/windows/README.md)). A signed, portable Windows ZIP (not an installer) is planned after Windows tests and publisher signing. Do not bypass SmartScreen or install unsigned CI artifacts.
 
 ### 2. Docker
 

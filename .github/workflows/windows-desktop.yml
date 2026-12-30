@@ -1,0 +1,58 @@
+name: Windows desktop package checks
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "desktop/windows/**"
+      - "scripts/desktop-windows.mjs"
+      - "scripts/connect-agent.mjs"
+      - "scripts/release-version.mjs"
+      - "package.json"
+      - "package-lock.json"
+      - "app/**"
+      - "lib/**"
+      - "next.config.mjs"
+      - "public/**"
+      - ".github/workflows/windows-desktop.yml"
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.22.3
+          cache: npm
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+      - name: Read version
+        id: version
+        shell: pwsh
+        run: |
+          node scripts/release-version.mjs check
+          "version=$(node -p 'require("./package.json").version')" >> $env:GITHUB_OUTPUT
+      - name: Build self-contained Windows x64 package
+        shell: pwsh
+        run: |
+          $parent = Join-Path $env:RUNNER_TEMP 'Dayfolio 测试空间'
+          New-Item -ItemType Directory $parent | Out-Null
+          $package = Join-Path $parent 'Dayfolio'
+          ./desktop/windows/build.ps1 -Output $package
+          "DAYFOLIO_WINDOWS_PACKAGE=$package" >> $env:GITHUB_ENV
+      - name: Native launch, browser setup, agent, backup, quit and reopen
+        shell: pwsh
+        run: |
+          npx playwright install chromium
+          node desktop/windows/smoke.mjs $env:DAYFOLIO_WINDOWS_PACKAGE
+      - name: Upload unsigned CI-only package
+        uses: actions/upload-artifact@v4
+        with:
+          name: Dayfolio-${{ steps.version.outputs.version }}-windows-x64-CI-ONLY
+          path: ${{ env.DAYFOLIO_WINDOWS_PACKAGE }}
+          retention-days: 7

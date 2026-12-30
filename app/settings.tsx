@@ -225,6 +225,7 @@ export default function Settings({
                   agentScript={s.agentScript}
                   agentContainer={s.agentContainer}
                   agentConnectTool={s.agentConnectTool}
+                  agentPlatform={s.agentPlatform}
                   refresh={refresh}
                 />
                 {s.receipts.length > 0 && (

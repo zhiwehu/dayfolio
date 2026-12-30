@@ -48,3 +48,17 @@ dist/macos/
 !desktop/macos/smoke.sh
 !desktop/macos/dayfolio-connect
 !desktop/macos/README.md
+
+# Windows desktop source and workflow (generated runtime and binaries stay ignored).
+!.github/workflows/windows-desktop.yml
+!desktop/windows/*.cs
+!desktop/windows/*.ps1
+!desktop/windows/*.md
+!desktop/windows/Launcher/*.cs
+!desktop/windows/Launcher/*.csproj
+!desktop/windows/Connector/*.cs
+!desktop/windows/Connector/*.csproj
+desktop/windows/**/bin/
+desktop/windows/**/obj/
+desktop/windows/Dayfolio.ico
+dist/windows/

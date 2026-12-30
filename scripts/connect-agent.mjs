@@ -11,7 +11,7 @@ import {
 } from "node:fs/promises";
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join, resolve } from "node:path";
+import { join, resolve, relative, isAbsolute, sep } from "node:path";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 let [command, name, method, path, idempotency] = process.argv.slice(2);
@@ -21,12 +21,78 @@ const base = new URL(
 ).origin;
 const root = resolve(process.env.DAYFOLIO_HOME || join(homedir(), ".dayfolio"));
 const digest = (v) => createHash("sha256").update(v).digest("hex");
+const fromCwd = relative(process.cwd(), root);
+const windows = process.platform === "win32";
+const protector = process.env.DAYFOLIO_WINDOWS_CREDENTIAL_TOOL;
+if (windows && (!protector || !isAbsolute(protector))) {
+  console.error(
+    "Use the packaged Windows Dayfolio connection helper, which protects the credential for your Windows account.",
+  );
+  process.exit(1);
+}
+// DPAPI subprocess reads/writes through private pipes, never argv or logs.
+// Fail closed; never create a plaintext Windows credential file.
+async function crypt(data, seal) {
+  if (!windows) return data;
+  return await new Promise((done, reject) => {
+    const child = spawn(
+      protector,
+      [seal ? "--credential-seal" : "--credential-open"],
+      {
+        windowsHide: true,
+        stdio: ["pipe", "pipe", "ignore"],
+      },
+    );
+    const chunks = [];
+    let size = 0;
+    const timeout = setTimeout(() => {
+      child.kill();
+      reject(Error("Credential protection failed"));
+    }, 10000);
+    child.stdout.on("data", (value) => {
+      size += value.length;
+      if (size > 65536) {
+        child.kill();
+        reject(Error("Credential protection failed"));
+      } else chunks.push(value);
+    });
+    child.stdin.on("error", () =>
+      reject(Error("Credential protection failed")),
+    );
+    child.on("error", () => {
+      clearTimeout(timeout);
+      reject(Error("Credential protection failed"));
+    });
+    child.on("close", (code) => {
+      clearTimeout(timeout);
+      if (code === 0 && size > 0 && size <= 65536) done(Buffer.concat(chunks));
+      else reject(Error("Credential protection failed"));
+    });
+    child.stdin.end(data);
+  });
+}
+const encodeState = async (value) => {
+  const json = Buffer.from(JSON.stringify(value), "utf8");
+  if (!windows) return json;
+  const protectedBytes = await crypt(json, true);
+  return "DPAPI1:" + protectedBytes.toString("base64");
+};
+async function decodeState(value) {
+  if (!windows) return JSON.parse(value);
+  if (!value.startsWith("DPAPI1:"))
+    throw Error("Invalid Windows protected connection");
+  return JSON.parse(
+    (await crypt(Buffer.from(value.slice(7), "base64"), false)).toString(
+      "utf8",
+    ),
+  );
+}
 if (
   !/^http:\/\/127\.0\.0\.1:\d+$/.test(base) ||
   !name?.trim() ||
   name.length > 60 ||
-  root === process.cwd() ||
-  root.startsWith(process.cwd() + "/")
+  !fromCwd ||
+  (fromCwd !== ".." && !fromCwd.startsWith(".." + sep) && !isAbsolute(fromCwd))
 ) {
   console.error("Use a trusted local Dayfolio instance and a named agent.");
   process.exit(1);
@@ -37,14 +103,14 @@ await chmod(dir, 0o700);
 const file = join(dir, digest(base + "\n" + name.trim()) + ".json");
 let state;
 try {
-  state = JSON.parse(await readFile(file, "utf8"));
+  state = await decodeState(await readFile(file, "utf8"));
 } catch (e) {
   if (e.code !== "ENOENT") throw Error("Invalid local connection file");
 }
 const output = (v) => console.log(JSON.stringify(v));
 async function save() {
   const tmp = file + "." + randomUUID();
-  await writeFile(tmp, JSON.stringify(state), { mode: 0o600, flag: "wx" });
+  await writeFile(tmp, await encodeState(state), { mode: 0o600, flag: "wx" });
   try {
     await rename(tmp, file);
   } finally {
@@ -111,7 +177,10 @@ try {
         created_at: Date.now(),
       };
       // Reserve the profile atomically so concurrent helpers cannot silently replace it.
-      await writeFile(file, JSON.stringify(state), { mode: 0o600, flag: "wx" });
+      await writeFile(file, await encodeState(state), {
+        mode: 0o600,
+        flag: "wx",
+      });
     }
     if (
       (state.id && state.expires <= Date.now()) ||

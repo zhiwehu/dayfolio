@@ -44,7 +44,9 @@ Dayfolio 用于个人记录和习惯管理，不提供医疗诊断。目前界�
 
 此 1.0.0 安装包对应 PR #12 截止的源码，不包含主分支后续更新。请勿绕过 macOS 安全提示。
 
-客户端拥有独立的 Application Support 数据目录，不与 Docker 或 Node.js 版自动共享。已有手账可以通过完整备份迁移到新空手账。Windows 和 Intel Mac 客户端尚未发布。
+客户端拥有独立的 Application Support 数据目录，不与 Docker 或 Node.js 版自动共享。已有手账可以通过完整备份迁移到新空手账。Intel Mac 客户端尚未发布。
+
+**Windows x64 客户端：** 优先面向 Windows 11；仍受支持的 Windows 10 环境需实测兼容性。原生 Windows 启动器源码可供开发与 CI 验证（见 [Windows 构建与测试说明](desktop/windows/README.md)）；通过 Windows 实测及发行者签名之后才提供正式便携 ZIP 下载（非安装器），请勿绕过 SmartScreen 或安装未签名的 CI 包。
 
 ### 2. Docker
 
