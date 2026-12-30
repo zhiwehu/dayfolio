@@ -53,6 +53,7 @@ import {
   date,
   blank,
 } from "../lib/model";
+import { possibleDuplicateIds } from "../lib/possible-duplicates";
 import Landscape from "./landscape";
 import PageLoad from "./pageload";
 import Recovery from "./recovery";
@@ -70,14 +71,18 @@ export async function api(
   data?: any,
   method = data ? "POST" : "GET",
   headers: Record<string, string> = {},
+  signal?: AbortSignal,
 ) {
   const r = await fetch("/api/v1/" + url, {
     method,
     headers: { "Content-Type": "application/json", ...headers },
     body: data ? JSON.stringify(data) : undefined,
     cache: "no-store",
+    signal,
   });
   const out = await r.json();
+  // A canceled day read must not redirect from a stale response.
+  signal?.throwIfAborted();
   if (!r.ok) {
     if (r.status === 401 && !["login"].includes(url) && method !== "DELETE")
       location.replace("/login");
@@ -692,6 +697,10 @@ export default function Journal({
   const recent = useRef(new Map<string, { time: number; value: any }>()),
     resolved = useRef(firstDay);
   const [offline, markOffline] = state(false);
+  const [retrying, markRetrying] = state(false);
+  const dayRead = useRef<{ cancel: () => void; retry: () => void } | null>(
+    null,
+  );
   const [page, setPage] = state(
       ["journal", "trends", "settings"].includes(route[0])
         ? route[0]
@@ -708,6 +717,8 @@ export default function Journal({
     [msg, say] = state(""),
     [month, setMonth] = state(d.slice(0, 7) + "-01"),
     [picked, pick] = state<string>();
+  const selection = useRef({ page, d });
+  selection.current = { page, d };
   const [printing, setPrinting] = state(false);
   const [ink, setInk] = state<Ink>("ocean");
   effect(() => {
@@ -741,12 +752,20 @@ export default function Journal({
       const [, section, day] = location.pathname.split("/");
       if (login || !["journal", "settings", "trends"].includes(section))
         return location.reload();
+      const target = date.safeParse(day).success ? day : today();
+      if (
+        section !== selection.current.page ||
+        (section === "journal" && target !== selection.current.d)
+      ) {
+        dayRead.current?.cancel();
+        markOffline(false);
+        markRetrying(false);
+      }
       resolved.current = undefined;
       close();
       pick(undefined);
       setPage(section);
       if (section === "journal") {
-        const target = date.safeParse(day).success ? day : today();
         setD(target);
         set((old: any) =>
           old?.journal_date === target ? old : cached(target),
@@ -776,14 +795,24 @@ export default function Journal({
   }
   effect(() => {
     if (login || page !== "journal") return;
-    let alive = true,
-      busy = false;
+    let alive = true;
+    let active: AbortController | null = null;
+    const cancel = () => {
+      const request = active;
+      active = null;
+      request?.abort();
+    };
     const update = async () => {
-      if (document.hidden || busy) return;
-      busy = true;
+      if (!alive || document.hidden || active) return;
+      const request = new AbortController();
+      active = request;
+      // Only this read-only poll may time out and be retried. Mutations
+      // retain their existing request/receipt handling.
+      const deadline = window.setTimeout(() => request.abort(), 15000);
       try {
-        const v = await api("days/" + d);
-        if (!alive) return;
+        const v = await api("days/" + d, undefined, "GET", {}, request.signal);
+        if (!alive || active !== request) return;
+        if (v.journal_date !== d) throw Error("unexpected journal date");
         markOffline(false);
         const target = d;
         recent.current.delete(target);
@@ -794,10 +823,27 @@ export default function Journal({
           JSON.stringify(old) === JSON.stringify(v) ? old : v,
         );
       } catch {
-        if (alive) markOffline(true);
+        if (alive && active === request) markOffline(true);
       } finally {
-        busy = false;
+        clearTimeout(deadline);
+        if (active === request) {
+          active = null;
+          if (alive) markRetrying(false);
+        }
       }
+    };
+    const retry = () => {
+      if (!alive || document.hidden) return;
+      markRetrying(true);
+      void update();
+    };
+    const read = { cancel, retry };
+    dayRead.current = read;
+    const disconnected = () => {
+      if (!alive) return;
+      cancel();
+      markOffline(true);
+      markRetrying(false);
     };
     if (resolved.current?.journal_date === d) {
       recent.current.set(d, { time: Date.now(), value: resolved.current });
@@ -806,11 +852,17 @@ export default function Journal({
     } else void update();
     const timer = setInterval(update, d === today() ? 10000 : 60000);
     window.addEventListener("focus", update);
+    window.addEventListener("online", update);
+    window.addEventListener("offline", disconnected);
     document.addEventListener("visibilitychange", update);
     return () => {
       alive = false;
+      cancel();
+      if (dayRead.current === read) dayRead.current = null;
       clearInterval(timer);
       window.removeEventListener("focus", update);
+      window.removeEventListener("online", update);
+      window.removeEventListener("offline", disconnected);
       document.removeEventListener("visibilitychange", update);
     };
   }, [d, page, login]);
@@ -820,8 +872,10 @@ export default function Journal({
     setPage(p);
     setD(day);
     if (page !== p || day !== d) {
+      dayRead.current?.cancel();
       set(p === "journal" ? cached(day) : null);
       markOffline(false);
+      markRetrying(false);
     }
     pick(undefined);
     history.pushState({}, "", "/" + p + (p === "journal" ? "/" + day : ""));
@@ -909,6 +963,8 @@ export default function Journal({
         {toast}
       </>
     );
+  const duplicateHints =
+    page === "journal" ? possibleDuplicateIds(events) : new Set<string>();
   const prev = a.dates.filter((s: string) => s < d).at(-1),
     next = a.dates.find((s: string) => s > d);
   const weekday = new Date(d).getUTCDay();
@@ -1121,15 +1177,33 @@ export default function Journal({
             </div>
             {!data ? (
               offline ? (
-                <p role="alert">
-                  暂时无法翻开这一天，请检查网络。
-                  <button onClick={() => location.reload()}>重试</button>
-                </p>
+                <div className="day-read-notice">
+                  <p role="alert">暂时无法翻开这一天，请检查网络。</p>
+                  <button
+                    disabled={retrying}
+                    onClick={() => dayRead.current?.retry()}
+                  >
+                    {retrying ? "重试中…" : "重试"}
+                  </button>
+                </div>
               ) : (
                 <PageLoad />
               )
             ) : (
               <div className="folio" key={d}>
+                {offline && (
+                  <div className="day-read-notice">
+                    <p role="status">
+                      暂时无法同步，正在显示上次成功加载的内容。
+                    </p>
+                    <button
+                      disabled={retrying}
+                      onClick={() => dayRead.current?.retry()}
+                    >
+                      {retrying ? "重试中…" : "重试"}
+                    </button>
+                  </div>
+                )}
                 <section className="spread">
                   <div className="opening">
                     <div className="issue">
@@ -1285,6 +1359,20 @@ export default function Journal({
                           {rows.length} 个片段
                         </small>
                       </h2>
+                      {duplicateHints.size > 0 && (
+                        <div
+                          className="duplicate-note"
+                          aria-label="相近记录提醒"
+                        >
+                          <Feather aria-hidden="true" />
+                          <p>
+                            <strong>有 {duplicateHints.size} 条相近记录</strong>
+                            <span>
+                              不同助手记录的时间和数值相近，可能是重复记录，也可能分别发生。全部保留，仍按原记录统计。
+                            </span>
+                          </p>
+                        </div>
+                      )}
                       {rows.map(({ id, items, images, occurred_at: t }, i) => {
                         const e = items[0];
                         const selected = items.some((x) =>
@@ -1338,6 +1426,13 @@ export default function Journal({
                                       ),
                                     ].join("　")}
                                   </small>
+                                )}
+                                {items.some((x) =>
+                                  duplicateHints.has(x.id),
+                                ) && (
+                                  <span className="duplicate-tag">
+                                    可能重复
+                                  </span>
                                 )}
                                 {items
                                   .filter((x) => x.kind === "sleep")

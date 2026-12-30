@@ -9,10 +9,23 @@ import {
   terminalGrant,
 } from "./agent-request.mjs";
 import { realpath, stat, readFile } from "node:fs/promises";
+import { createReadStream } from "node:fs";
+import {
+  directLoopbackTransport,
+  localOrigin,
+  readBounded,
+} from "./local-transport.mjs";
 import { resolve, basename, sep } from "node:path";
 import { parseVersion } from "./release-version.mjs";
 const env = process.env,
-  base = new URL(env.DAYFOLIO_URL || "http://127.0.0.1:3000").origin;
+  rawBase = env.DAYFOLIO_URL || "http://127.0.0.1:3000",
+  base =
+    new URL(rawBase).protocol === "http:"
+      ? localOrigin(rawBase)
+      : new URL(rawBase).origin;
+const localTransport = base.startsWith("http:")
+  ? directLoopbackTransport(base)
+  : undefined;
 if (
   !env.DAYFOLIO_TOKEN ||
   !(/^http:\/\/127\.0\.0\.1:\d+$/.test(base) || base.startsWith("https://"))
@@ -52,6 +65,7 @@ async function request(path, data, method = data ? "POST" : "GET", key) {
       eventKey: key,
       eventCount: Array.isArray(data) ? data.length : 1,
       eventBatch: Array.isArray(data),
+      ...(localTransport ? { transport: localTransport } : {}),
     }));
   } catch (error) {
     if (error instanceof RequestUnconfirmed)
@@ -245,7 +259,7 @@ register(
       heic: "image/heic",
     }[path.split(".").at(-1).toLowerCase()];
     if (!mime_type) throw new Failure("不支持此文件格式");
-    const bytes = await readFile(path);
+    const bytes = await readBounded(createReadStream(path), 20971520);
     const m = await request("media/init", {
       journal_date,
       kind,
@@ -256,8 +270,17 @@ register(
       source: env.DAYFOLIO_SOURCE || "mcp",
       mime_type,
     });
+    // Local deployments cannot delegate a user's local image to any remote
+    // object store. Require the exact server-issued same-origin staging ID.
+    if (
+      localTransport &&
+      (!/^[A-Za-z0-9_-]{43}$/.test(m.upload_id || "") ||
+        m.put_url !== base + "/api/v1/upload/" + m.upload_id)
+    )
+      throw new Failure("不可信的本机上传地址");
     const url = new URL(m.put_url);
     if (
+      !localTransport &&
       url.origin !== base &&
       !(
         url.protocol === "https:" &&
@@ -265,13 +288,24 @@ register(
       )
     )
       throw new Failure("不可信的上传地址");
-    const r = await fetch(url, {
+    const uploadTransport = localTransport || fetch;
+    const r = await uploadTransport(url, {
       method: "PUT",
       redirect: "error",
       headers: { "Content-Type": mime_type },
       body: bytes,
       signal: AbortSignal.timeout(60000),
     });
+    if (localTransport && r.status === 401) {
+      endedGrant = JSON.stringify({
+        status: 401,
+        code: "unauthorized",
+        stop_sync: true,
+        message:
+          "Dayfolio 授权已失效。停止自动记录、复盘及重试，告知用户。请等待新的独立授权并重新启动连接；不得换用其他凭据继续写入。",
+      });
+      throw new Failure(endedGrant);
+    }
     if (!r.ok) throw new Failure("待重试，附件上传未确认");
     const { media_id } = await request("media/" + m.media_id + "/complete", {
       upload_id: m.upload_id,

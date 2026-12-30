@@ -276,7 +276,8 @@ test("actual MCP initialize reports the manifest version", async () => {
         command: process.execPath,
         args: ["scripts/agent.mjs"],
         env: {
-          DAYFOLIO_URL: "http://127.0.0.1:1",
+          // Valid configured loopback origin; this version probe never sends a request.
+          DAYFOLIO_URL: "http://127.0.0.1:49151",
           DAYFOLIO_TOKEN: "synthetic-no-network-token",
         },
       }),
