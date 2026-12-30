@@ -12,6 +12,7 @@ import {
 } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import type { Day } from "./model";
+import { replacePrivateFile, withLocalBookLock } from "./local-book.mjs";
 export const env = process.env,
   local =
     (env.NODE_ENV === "development" || env.DAYFOLIO_LOCAL === "1") &&
@@ -60,21 +61,19 @@ export async function transaction(
     lock.bookQueue = new Promise((r) => (release = r));
     await prior;
     try {
-      await fs.mkdir(root, { recursive: true, mode: 0o700 });
-      const file = root + "/book.json";
-      const b = await fs
-        .readFile(file, "utf8")
-        .then((raw) => Object.assign(empty(), JSON.parse(raw)))
-        .catch((e) => {
-          if (e.code === "ENOENT") return empty();
-          throw e;
-        });
-      const out = await fn(b);
-      if (write) {
-        await fs.writeFile(file + ".tmp", JSON.stringify(b), { mode: 0o600 });
-        await fs.rename(file + ".tmp", file);
-      }
-      return out;
+      return await withLocalBookLock(root, async () => {
+        const file = root + "/book.json";
+        const b = await fs
+          .readFile(file, "utf8")
+          .then((raw) => Object.assign(empty(), JSON.parse(raw)))
+          .catch((e) => {
+            if (e.code === "ENOENT") return empty();
+            throw e;
+          });
+        const out = await fn(b);
+        if (write) await replacePrivateFile(file, JSON.stringify(b));
+        return out;
+      });
     } finally {
       release();
     }
