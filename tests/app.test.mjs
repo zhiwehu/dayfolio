@@ -1024,6 +1024,59 @@ test("isolated local production server", async (t) => {
           320,
         );
         await page.getByText("修改密码", { exact: true }).click();
+        // Verify the actual UI emits PowerShell-safe Windows helper instructions,
+        // without requiring a Windows device or exposing a connection secret.
+        const windowsPage = await browser.newPage({
+          viewport: { width: 320, height: 800 },
+        });
+        try {
+          await windowsPage
+            .context()
+            .addCookies(await page.context().cookies());
+          await windowsPage
+            .context()
+            .grantPermissions(["clipboard-read", "clipboard-write"]);
+          const executable =
+            "C:\\Program Files\\Dayfolio 测试\\connect\\dayfolio-connect.exe";
+          await windowsPage.route("**/api/v1/settings", async (route) => {
+            const data = await (await route.fetch()).json();
+            await route.fulfill({
+              json: {
+                ...data,
+                agentPlatform: "windows",
+                agentConnectTool: executable,
+              },
+            });
+          });
+          await windowsPage.goto(origin + "/settings#connection");
+          await windowsPage
+            .getByRole("button", { name: "连接新助手", exact: true })
+            .click();
+          await windowsPage.getByLabel("给助手起个名字").fill("测试 '助手'");
+          await windowsPage
+            .locator("form.pairing-guide")
+            .getByRole("button", { name: "复制连接文字", exact: true })
+            .click();
+          const prompt = await windowsPage.evaluate(() =>
+            navigator.clipboard.readText(),
+          );
+          assert(
+            prompt.includes(
+              "& '" +
+                executable +
+                "' --url '" +
+                origin +
+                "' connect '测试 ''助手'''",
+            ),
+          );
+          assert(prompt.includes("本机 PowerShell"));
+          assert(!prompt.includes("DAYFOLIO_URL="));
+        } finally {
+          // prepareQuick refreshes settings after copying; let the synthetic
+          // response finish before disposing the isolated browser context.
+          await windowsPage.unrouteAll({ behavior: "wait" });
+          await windowsPage.close();
+        }
         // Exercise the cloud UI with synthetic responses, never contacting Supabase.
         const security = await browser.newPage({
           viewport: { width: 320, height: 800 },

@@ -836,6 +836,12 @@ async function handle(r: NextRequest) {
           email: identity?.email,
           pendingEmail: identity?.pending,
           agentContainer: local && process.env.DAYFOLIO_CONTAINER === "1",
+          agentPlatform:
+            local &&
+            process.platform === "win32" &&
+            process.env.DAYFOLIO_DESKTOP_HELPER
+              ? "windows"
+              : undefined,
           agentConnectTool:
             local && process.env.DAYFOLIO_DESKTOP_HELPER
               ? process.env.DAYFOLIO_DESKTOP_HELPER
