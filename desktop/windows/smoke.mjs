@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import {
-  cpSync,
   existsSync,
   readFileSync,
   readdirSync,
@@ -9,7 +8,7 @@ import {
   writeSync,
 } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { spawn, execFileSync } from "node:child_process";
+import { spawn, spawnSync, execFileSync } from "node:child_process";
 import { randomUUID, createHash } from "node:crypto";
 import { setTimeout as wait } from "node:timers/promises";
 import { chromium } from "playwright";
@@ -54,7 +53,41 @@ assert(!existsSync(root), "Smoke package destination already exists");
 stage("fingerprint original package");
 const artifactFingerprint = packageFingerprint(artifact);
 stage("copy package");
-cpSync(artifact, root, { recursive: true, errorOnExist: true, force: false });
+// The actual Windows runner terminates Node inside fs.cpSync for this tree.
+// Use the native copy utility already exercised by the packaging step. The
+// subsequent recursive byte fingerprint remains the authoritative equality check.
+const copied = spawnSync(
+  "robocopy.exe",
+  [
+    artifact,
+    root,
+    "/E",
+    "/XJ",
+    "/R:1",
+    "/W:1",
+    "/NFL",
+    "/NDL",
+    "/NJH",
+    "/NJS",
+    "/NC",
+    "/NS",
+    "/NP",
+  ],
+  {
+    encoding: "utf8",
+    windowsHide: true,
+    timeout: 180000,
+    maxBuffer: 4 * 1024 * 1024,
+  },
+);
+assert(
+  !copied.error,
+  "Native portable package copy failed: " + (copied.error?.code || "unknown"),
+);
+assert(
+  Number.isInteger(copied.status) && copied.status >= 0 && copied.status <= 7,
+  "Native portable package copy failed: " + copied.status,
+);
 stage("fingerprint copied package");
 assert.deepEqual(
   packageFingerprint(root),
