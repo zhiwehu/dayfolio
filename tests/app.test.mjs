@@ -113,7 +113,11 @@ test("isolated local production server", async (t) => {
         403,
       );
       assert.equal((await setupPost({ password: "short" })).status, 400);
-      const browser = await chromium.launch();
+      const browser = await chromium.launch(
+        process.env.DAYFOLIO_TEST_CHROMIUM
+          ? { executablePath: process.env.DAYFOLIO_TEST_CHROMIUM }
+          : {},
+      );
       try {
         const page = await browser.newPage({
           viewport: { width: 320, height: 800 },
@@ -335,7 +339,11 @@ test("isolated local production server", async (t) => {
       const list = await get("settings");
       const pending = list.pairings.find((p) => p.name === name);
       assert.equal(pending.id.slice(0, 8), start.pairing_id);
-      const browser = await chromium.launch();
+      const browser = await chromium.launch(
+        process.env.DAYFOLIO_TEST_CHROMIUM
+          ? { executablePath: process.env.DAYFOLIO_TEST_CHROMIUM }
+          : {},
+      );
       try {
         const context = await browser.newContext({
           viewport: { width: 375, height: 800 },
@@ -717,7 +725,11 @@ test("isolated local production server", async (t) => {
   await t.test(
     "login, automatic agent refresh, calendar, trends and narrow screens",
     async () => {
-      const browser = await chromium.launch();
+      const browser = await chromium.launch(
+        process.env.DAYFOLIO_TEST_CHROMIUM
+          ? { executablePath: process.env.DAYFOLIO_TEST_CHROMIUM }
+          : {},
+      );
       try {
         const page = await browser.newPage();
         page.setDefaultTimeout(8000);
@@ -931,7 +943,9 @@ test("isolated local production server", async (t) => {
         assert.equal(await page.locator(".sync").innerText(), "已同步");
         await page.getByLabel("个人设置").click();
         assert.equal(await page.locator("dialog").count(), 0);
-        await page.locator("#connection").waitFor();
+        await page.getByRole("navigation", { name: "设置分类" }).waitFor();
+        assert.equal(await page.locator(".settings-category").count(), 5);
+        assert.equal(await page.locator(".settings-panel").count(), 0);
         const github = page.getByRole("link", { name: "GitHub · 开源项目" });
         assert.equal(
           await github.getAttribute("href"),
@@ -942,7 +956,63 @@ test("isolated local production server", async (t) => {
         await page.goBack();
         await page.locator(".folio").waitFor();
         await page.goForward();
-        await page.locator("#connection").waitFor();
+        await page.getByRole("navigation", { name: "设置分类" }).waitFor();
+        for (const width of [320, 390, 1440]) {
+          await page.setViewportSize({ width, height: 844 });
+          assert.equal(
+            await page.evaluate(() => document.documentElement.scrollWidth),
+            width,
+          );
+          assert.equal(await page.locator(".settings-category").count(), 5);
+          await page.locator(".settings-panel").waitFor({
+            state: width >= 880 ? "visible" : "detached",
+          });
+          assert.equal(
+            await page.locator(".settings-panel").count(),
+            width >= 880 ? 1 : 0,
+          );
+        }
+        await page.getByRole("link", { name: /数据与备份/ }).click();
+        await page.locator(".download-journal").waitFor();
+        assert.equal(await page.locator(".target-sheet").count(), 0);
+        assert.equal(await page.locator("#connection").count(), 0);
+        const desktopMenu = await page.locator(".settings-menu").boundingBox();
+        const desktopPanel = await page
+          .locator(".settings-panel")
+          .boundingBox();
+        assert(desktopMenu.x + desktopMenu.width < desktopPanel.x);
+        assert.equal(
+          await page
+            .locator('[aria-current="page"].settings-category')
+            .getAttribute("href"),
+          "/settings#data",
+        );
+        await page.goBack();
+        await page.locator(".target-sheet").waitFor();
+        await page.setViewportSize({ width: 320, height: 844 });
+        await page.getByRole("link", { name: /外观与漫画/ }).focus();
+        await page.keyboard.press("Enter");
+        await page.getByText("手账配色", { exact: true }).waitFor();
+        assert.equal(await page.locator(".target-sheet").count(), 0);
+        assert.equal(await page.locator("#connection").count(), 0);
+        await page.getByRole("button", { name: "松烟" }).click();
+        assert.equal(
+          await page.locator("body").getAttribute("data-ink"),
+          "pine",
+        );
+        await page.goBack();
+        await page.getByRole("navigation", { name: "设置分类" }).waitFor();
+        await page.goForward();
+        await page.getByText("手账配色", { exact: true }).waitFor();
+        await page.reload();
+        await page.getByText("手账配色", { exact: true }).waitFor();
+        assert.equal(
+          await page.locator("body").getAttribute("data-ink"),
+          "pine",
+        );
+        await page.getByRole("button", { name: "靛海" }).click();
+        await page.getByRole("link", { name: "返回设置" }).click();
+        await page.getByRole("link", { name: /账号与安全/ }).click();
         await page.getByText("修改密码", { exact: true }).click();
         await page.getByLabel("当前密码").fill(password);
         await page.getByLabel("新密码", { exact: true }).fill(randomUUID());
@@ -986,7 +1056,7 @@ test("isolated local production server", async (t) => {
               })
             : route.fulfill({ json: { pending: side === "current" } });
         });
-        await security.goto(origin + "/settings");
+        await security.goto(origin + "/settings#connection");
         const novice = security.locator("#connection");
         await novice.waitFor();
         assert(await novice.innerText());
@@ -1097,6 +1167,8 @@ test("isolated local production server", async (t) => {
           );
         }
         await security.setViewportSize({ width: 320, height: 800 });
+        await security.getByRole("link", { name: "返回设置" }).click();
+        await security.getByRole("link", { name: /账号与安全/ }).click();
         await security.getByRole("button", { name: "修改邮箱" }).click();
         await security.getByLabel("当前密码").fill(randomUUID());
         await security
@@ -1154,6 +1226,9 @@ test("isolated local production server", async (t) => {
         await security.getByRole("button", { name: "验证新邮箱" }).click();
         await security.waitForURL(origin + "/login?changed=email");
         await security.close();
+        await page.getByRole("link", { name: "返回设置" }).click();
+        await page.getByRole("link", { name: /连接智能体/ }).click();
+        await page.locator("#connection").waitFor();
         const issue = page.getByRole("button", { name: "连接新助手" });
         const before = (await get("settings")).tokens.length;
         assert.equal(
@@ -1278,6 +1353,13 @@ test("isolated local production server", async (t) => {
           await page.evaluate(() => document.documentElement.scrollWidth),
           320,
         );
+        await page.getByRole("link", { name: "返回设置" }).click();
+        await page.getByRole("link", { name: /健康目标/ }).click();
+        await page.locator(".target-sheet").waitFor();
+        assert.match(
+          await page.locator(".target-actions").innerText(),
+          /按动作总次数累计，不按场次计算/,
+        );
         assert.equal(
           await page.locator(".target-sheet input[type=date]").count(),
           0,
@@ -1288,6 +1370,27 @@ test("isolated local production server", async (t) => {
             .allTextContents(),
           ["kg", "mL/天", "小时/天", "分钟/天", "次/天", "分钟/天"],
         );
+        await page.setViewportSize({ width: 320, height: 844 });
+        await page.getByLabel("冥想目标值").fill("15");
+        await page.getByLabel("体重目标值").fill("60");
+        await page.getByText("保存目标").click();
+        await page.getByText("目标已保存", { exact: true }).waitFor();
+        assert.equal(
+          await page.evaluate(() => document.documentElement.scrollWidth),
+          320,
+        );
+        const settings = await get("settings");
+        assert.equal(settings.currentGoals.weight, 60);
+        assert.equal(settings.currentGoals.meditation, 900);
+        assert.equal(settings.goals.at(-1).until, undefined);
+        assert.equal(settings.goals.at(-1).date, day);
+        assert.equal(
+          await page.getByText("自动记录与目标对照", { exact: true }).count(),
+          0,
+        );
+        await page.getByRole("link", { name: "返回设置" }).click();
+        await page.getByRole("link", { name: /数据与备份/ }).click();
+        await page.locator(".download-journal").waitFor();
         const downloadsCard = page.locator(".download-journal");
         assert.equal(await downloadsCard.count(), 1);
         assert(!(await downloadsCard.locator(".journal-export").isVisible()));
@@ -1322,23 +1425,6 @@ test("isolated local production server", async (t) => {
           );
         }
         await page.setViewportSize({ width: 320, height: 844 });
-        await page.getByLabel("冥想目标值").fill("15");
-        await page.getByLabel("体重目标值").fill("60");
-        await page.getByText("保存目标").click();
-        await page.getByText("目标已保存", { exact: true }).waitFor();
-        assert.equal(
-          await page.evaluate(() => document.documentElement.scrollWidth),
-          320,
-        );
-        const settings = await get("settings");
-        assert.equal(settings.currentGoals.weight, 60);
-        assert.equal(settings.currentGoals.meditation, 900);
-        assert.equal(settings.goals.at(-1).until, undefined);
-        assert.equal(settings.goals.at(-1).date, day);
-        assert.equal(
-          await page.getByText("自动记录与目标对照", { exact: true }).count(),
-          0,
-        );
         // Download a real browser-generated backup archive and verify every file.
         const backup = page.locator(".full-backup");
         await backup.getByLabel("备份密码").fill(password);

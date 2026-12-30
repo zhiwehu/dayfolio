@@ -290,7 +290,11 @@ globalThis.fetch = async (url, opts) => {
   // Use the synthetic authenticated owner session over the real loopback HTTPS
   // origin. A local certificate is accepted only inside this test context.
   if (process.env.DAYFOLIO_TEST_SKIP_BROWSER !== "1") {
-    const browser = await chromium.launch();
+    const browser = await chromium.launch(
+      process.env.DAYFOLIO_TEST_CHROMIUM
+        ? { executablePath: process.env.DAYFOLIO_TEST_CHROMIUM }
+        : {},
+    );
     try {
       const page = await browser.newPage({
         serviceWorkers: "block",
@@ -612,7 +616,11 @@ globalThis.fetch = async (url, opts) => {
   );
 
   if (process.env.DAYFOLIO_TEST_SKIP_BROWSER !== "1") {
-    const browser = await chromium.launch();
+    const browser = await chromium.launch(
+      process.env.DAYFOLIO_TEST_CHROMIUM
+        ? { executablePath: process.env.DAYFOLIO_TEST_CHROMIUM }
+        : {},
+    );
     try {
       const page = await browser.newPage({
         serviceWorkers: "block",

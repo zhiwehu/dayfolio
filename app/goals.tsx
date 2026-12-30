@@ -110,7 +110,7 @@ export default function Goals({
           {notice ||
             (changes.length
               ? "有 " + changes.length + " 项修改待保存"
-              : "步行、跑步等计入有氧。同一场力量训练只计一次。")}
+              : "步行、跑步等计入有氧。力量训练按动作总次数累计，不按场次计算。")}
         </small>
         <button className="green" disabled={busy || !changes.length}>
           <Check />
