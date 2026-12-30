@@ -367,6 +367,7 @@ paths:
       requestBody: {$ref: '#/components/requestBodies/Confirm'}
       responses:
         '200': {description: Removed}
+        '202': {description: Journal references removed; private storage cleanup pending. Repeat the same owner-confirmed DELETE to retry; body contains ok false and pending true.}
         default: {$ref: '#/components/responses/Error'}
   /days/{date}/summary:
     parameters: [{$ref: '#/components/parameters/date'}]

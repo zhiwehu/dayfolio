@@ -54,7 +54,7 @@ export async function autumn({ req, get, origin, password }) {
       "17:30",
       "exercise",
       "傍晚做了一组力量训练。",
-      { action, reps: [15, 20, 30, 40][i] },
+      { action, reps: [8, 12, 15, 25][i] },
     ]),
     ["18:20", "meal", "晚餐煮了一碗面。", { meal: "晚餐" }],
     ["19:35", "life", "整理了书架。"],
@@ -141,7 +141,7 @@ export async function autumn({ req, get, origin, password }) {
   const { metrics, source_revision } = await get(path + "/summary", agent);
   assert.equal(metrics.aerobic, 2400);
   assert.equal(metrics.aerobic_distance_m, 3300);
-  assert.equal(metrics.strength, 105);
+  assert.equal(metrics.strength, 60);
   assert.equal(metrics.strength_sessions, 1);
   assert.equal(metrics.reading, 2100);
   for (const kind of ["reading", "walking", "walk"])
@@ -154,19 +154,19 @@ export async function autumn({ req, get, origin, password }) {
   );
   for (const [kind, value] of [
     ["aerobic", 1800],
-    ["strength", 210],
+    ["strength", 120],
   ])
     await req("goals", { kind, date: day, value });
   const trend = (await get("trends?from=" + day + "&to=" + day)).rows[0];
-  assert.equal(trend.strength, 105);
+  assert.equal(trend.strength, 60);
   assert.equal(trend.strength_sessions, 1);
   assert.deepEqual(
     (await get(path + "/summary", agent)).goal_progress.strength,
     {
-      actual: 105,
-      target: 210,
+      actual: 60,
+      target: 120,
       unit: "reps",
-      difference: -105,
+      difference: -60,
       status: "below",
     },
   );

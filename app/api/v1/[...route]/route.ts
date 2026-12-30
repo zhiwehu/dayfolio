@@ -1,3 +1,8 @@
+import {
+  drainCleanup,
+  enqueueCleanup,
+  pendingCleanup,
+} from "../../../../lib/media-cleanup";
 import { journalView } from "../../../../lib/journal-view";
 import { NextRequest, NextResponse } from "next/server";
 import {
@@ -196,7 +201,8 @@ async function handle(r: NextRequest) {
       path !== "pairing/status" &&
       path !== "backup/import-authorize" &&
       path !== "backup/import-preview";
-    return await transaction(write, async (b) => {
+    let mediaCleanupDue = false;
+    const result = await transaction(write, async (b) => {
       const now = Date.now();
       if (path === "pairing/start") {
         if (bearer || cookie || r.headers.get("origin") !== origin)
@@ -1113,9 +1119,18 @@ async function handle(r: NextRequest) {
         if (post && id === "init") {
           allow("media:write");
           for (const old of b.media
-            .filter((x) => !x.ready && x.expires < now && x.upload_id)
+            .filter(
+              (x) => !x.ready && !x.alias && x.expires < now && x.upload_id,
+            )
             .slice(0, 10)) {
-            await remove("staging-" + old.upload_id);
+            enqueueCleanup(
+              b,
+              "staging-" + old.upload_id,
+              local ? now : old.expires + 60000,
+            );
+            // An earlier completion may have written either final object but failed to commit.
+            enqueueCleanup(b, old.id, now);
+            enqueueCleanup(b, old.id + "-thumb", now);
             b.media = b.media.filter((x) => x !== old);
           }
           const data = z
@@ -1152,6 +1167,7 @@ async function handle(r: NextRequest) {
             expires: now + 300000,
             received_at: new Date().toISOString(),
           });
+          mediaCleanupDue = b.media_cleanup.some((entry) => entry.after <= now);
           return json({
             media_id: mid,
             upload_id,
@@ -1163,6 +1179,10 @@ async function handle(r: NextRequest) {
         }
         allow(op === "complete" ? "media:write" : undefined);
         const m = b.media.find((m) => m.id === id);
+        if (method === "DELETE" && !m && pendingCleanup(b, id)) {
+          await confirm();
+          return json({ ok: false, pending: true });
+        }
         if (!m) fail(404, "missing");
         if (post && op === "complete") {
           if (
@@ -1171,7 +1191,12 @@ async function handle(r: NextRequest) {
             input.upload_id !== m.upload_id
           )
             fail(403, "actor");
-          if (m.ready || m.alias) return json({ media_id: m.alias || id });
+          if (m.ready || m.alias) {
+            mediaCleanupDue = b.media_cleanup.some(
+              (entry) => entry.after <= now,
+            );
+            return json({ media_id: m.alias || id });
+          }
           if (m.expires < now) fail(410, "expired");
           const buf = await read("staging-" + m.upload_id).catch(() =>
             fail(400, "upload_missing"),
@@ -1207,8 +1232,15 @@ async function handle(r: NextRequest) {
             await put(id + "-thumb", thumb, "image/webp");
             m.ready = true;
           }
-          await remove("staging-" + m.upload_id);
+          // A cloud PUT URL can remain usable until its expiry; do not delete staging
+          // until the ledger commit is durable and that capability has expired.
+          enqueueCleanup(
+            b,
+            "staging-" + m.upload_id,
+            local ? now : m.expires + 60000,
+          );
           b.days[m.journal_date] ??= blank();
+          mediaCleanupDue = b.media_cleanup.some((entry) => entry.after <= now);
           return json({ media_id: m.alias || id, deduplicated: !!existing });
         }
         if (!m.ready) fail(404, "missing");
@@ -1255,8 +1287,19 @@ async function handle(r: NextRequest) {
         }
         if (method === "DELETE") {
           await confirm();
-          await remove(id);
-          await remove(id + "-thumb");
+          enqueueCleanup(b, id, now, id);
+          enqueueCleanup(b, id + "-thumb", now, id);
+          for (const item of b.media.filter(
+            (x) => x.id === id || x.alias === id,
+          )) {
+            if (item.upload_id)
+              enqueueCleanup(
+                b,
+                "staging-" + item.upload_id,
+                local ? now : item.expires + 60000,
+                id,
+              );
+          }
           b.media = b.media.filter((x) => x.id !== id && x.alias !== id);
           for (const a of Object.values(b.days)) {
             a.comics = a.comics.filter((c) => c.media_id !== id);
@@ -1271,11 +1314,40 @@ async function handle(r: NextRequest) {
               (x: string) => x !== id,
             );
           b.audit.push({ id, now });
-          return json({ ok: true });
+          return json({ ok: false, pending: true });
         }
       }
       return fail(404, "route");
     });
+    // External byte cleanup must follow, never precede, the ledger commit.
+    if (
+      p === "media" &&
+      result.ok &&
+      (method === "DELETE" || (post && (id === "init" || op === "complete")))
+    ) {
+      if (method === "DELETE") {
+        return await transaction(true, async (b) => {
+          await drainCleanup(b, Date.now(), remove, id);
+          return pendingCleanup(b, id)
+            ? NextResponse.json(
+                { ok: false, pending: true },
+                {
+                  status: 202,
+                  headers: { "Cache-Control": "private, no-store" },
+                },
+              )
+            : json({ ok: true });
+        });
+      }
+      // A successfully committed upload must not become a reported upload failure
+      // just because unrelated deferred cleanup is temporarily unavailable.
+      if (mediaCleanupDue)
+        await transaction(true, async (b) => {
+          await drainCleanup(b, Date.now(), remove);
+          return json({ ok: true });
+        }).catch(() => undefined);
+    }
+    return result;
   } catch (e: any) {
     const code =
       e.safe ||

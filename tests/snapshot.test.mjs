@@ -72,3 +72,33 @@ test("restore exact snapshot into a new private directory without auth secrets",
   await assert.rejects(restore(source, join(dir, "bad")));
   await assert.rejects(fs.stat(join(dir, "bad")), { code: "ENOENT" });
 });
+
+test("snapshots omit pending media jobs and temporary upload capabilities", async (t) => {
+  const dir = await fs.mkdtemp(join(tmpdir(), "df-snapshot-cleanup-"));
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  const bytes = Buffer.from("synthetic");
+  const upload_id = "synthetic-capability";
+  const id = randomUUID();
+  const source = {
+    days: {},
+    tokens: [],
+    sessions: [],
+    media: [
+      {
+        id,
+        ready: true,
+        sha256: createHash("sha256").update(bytes).digest("hex"),
+        upload_id,
+        expires: 123,
+      },
+      { id: randomUUID(), upload_id, expires: 123 },
+    ],
+    media_cleanup: [{ key: "staging-" + upload_id, after: 123 }],
+  };
+  const snap = await snapshot(dir, async (file) => (file ? bytes : source));
+  const book = await verify(join(dir, "snapshots", snap));
+  assert.equal(book.media.length, 1);
+  assert(!("media_cleanup" in book));
+  assert(!JSON.stringify(book).includes(upload_id));
+  assert.equal(source.media.length, 2);
+});

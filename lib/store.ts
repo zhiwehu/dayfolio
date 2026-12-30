@@ -36,6 +36,7 @@ const empty = () => ({
   sessions: [] as any[],
   requests: {} as Record<string, any>,
   media: [] as any[],
+  media_cleanup: [] as { key: string; after: number; deletion?: string }[],
   characters: [] as any[],
   goals: [] as any[],
   history: [] as any[],

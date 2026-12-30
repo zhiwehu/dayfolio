@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { aggregate, blank, event, fragmentCount } from "../lib/model.ts";
 
-test("four reports with four strength actions display four fragments and count 105 reps", () => {
+test("four reports with four strength actions display four fragments and sum repetitions", () => {
   const journal_date = "2026-01-01";
   const make = (id, kind, payload, t, source_ref) => ({
     ...event.parse({
@@ -25,9 +25,9 @@ test("four reports with four strength actions display four fragments and count 1
     media: [],
   });
   const rows = [
-    make("sleep", "sleep", { duration_s: 23760 }, "07:41:00", "sleep"),
-    make("weight", "weight", { kg: 69 }, "07:42:00", "weight"),
-    ...[15, 20, 30, 40].map((reps, i) =>
+    make("sleep", "sleep", { duration_s: 25020 }, "06:30:00", "sleep"),
+    make("weight", "weight", { kg: 58.4 }, "06:50:00", "weight"),
+    ...[8, 12, 15, 25].map((reps, i) =>
       make(
         "strength-" + i,
         "exercise",
@@ -37,16 +37,16 @@ test("four reports with four strength actions display four fragments and count 1
           training_type: "strength",
           session_id: "one-workout",
         },
-        "07:43:00",
+        "07:15:00",
         "workout",
       ),
     ),
-    make("water", "water", { volume_ml: 350 }, "07:46:00", "water"),
+    make("water", "water", { volume_ml: 225 }, "07:25:00", "water"),
   ];
   assert.equal(rows.length, 7);
   assert.equal(fragmentCount(rows), 4);
   const stats = aggregate({ ...blank(), events: rows });
-  assert.equal(stats.strength, 105);
+  assert.equal(stats.strength, 60);
   assert.equal(stats.strength_sessions, 1);
   const noReps = make(
     "unquantified",
