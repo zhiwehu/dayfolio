@@ -21,7 +21,7 @@ permissions:
 jobs:
   package:
     runs-on: windows-2025
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -45,6 +45,7 @@ jobs:
           $package = Join-Path $parent 'Dayfolio'
           ./desktop/windows/build.ps1 -Output $package
           "DAYFOLIO_WINDOWS_PACKAGE=$package" >> $env:GITHUB_ENV
+          "DAYFOLIO_WIN_PORTABLE_TEST_ZIP=$(Join-Path $env:RUNNER_TEMP 'dayfolio-portable-synthetic.zip')" >> $env:GITHUB_ENV
       - name: Install Chromium for native smoke
         shell: pwsh
         run: npx playwright install chromium
@@ -53,6 +54,9 @@ jobs:
         run: |
           Write-Host "Starting Windows smoke with Node $(node --version)"
           node --trace-uncaught --unhandled-rejections=strict desktop/windows/smoke.mjs $env:DAYFOLIO_WINDOWS_PACKAGE
+      - name: Installed MSIX, external alias and package upgrade (disposable signer)
+        shell: pwsh
+        run: ./desktop/windows/store-ci.ps1 -Package $env:DAYFOLIO_WINDOWS_PACKAGE
       - name: Upload unsigned CI-only package
         uses: actions/upload-artifact@v4
         with:

@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Security.AccessControl;
 using System.Security.Cryptography;
 using System.Security.Principal;
@@ -7,13 +8,40 @@ using System.Text.Json;
 
 internal static class DesktopPaths
 {
+    // The Store manages this version-independent private LocalState directory.
+    // Never silently reuse a portable diary: users migrate via an explicit ZIP.
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetCurrentPackageFamilyName(ref uint count, StringBuilder? name);
+    internal static string? PackageFamily
+    {
+        get
+        {
+            uint count = 0;
+            var result = GetCurrentPackageFamilyName(ref count, null);
+            if (result == 15700) return null; // APPMODEL_ERROR_NO_PACKAGE
+            if (result != 122 || count is < 2 or > 256) throw new IOException("Package identity unavailable");
+            var name = new StringBuilder((int)count);
+            if (GetCurrentPackageFamilyName(ref count, name) != 0) throw new IOException("Package identity unavailable");
+            var family = name.ToString();
+            if (family.Length == 0 || family.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 ||
+                family.Contains('\\') || family.Contains('/') || family is "." or "..")
+                throw new IOException("Invalid package identity");
+            return family;
+        }
+    }
+    internal static string ConnectionTool(string root) => PackageFamily == null
+        ? Path.Combine(root, "connect", "dayfolio-connect.exe")
+        : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "Microsoft", "WindowsApps", "dayfolio-journal-connect.exe");
     internal static string Home
     {
         get
         {
             var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
             if (!Path.IsPathFullyQualified(local)) throw new IOException("Private local data directory unavailable");
-            return Path.Combine(local, "Dayfolio Desktop");
+            var family = PackageFamily;
+            return family == null ? Path.Combine(local, "Dayfolio Desktop") :
+                Path.Combine(local, "Packages", family, "LocalState", "Dayfolio");
         }
     }
     internal static bool UnsafeEnvironmentKey(string key) =>
