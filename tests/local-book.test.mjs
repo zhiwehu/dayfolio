@@ -204,3 +204,62 @@ test("lock contention times out safely and SIGKILL releases the process lock", a
     '{"crashed":true}',
   );
 });
+
+test("replacement bytes and recovery survive pre-rename failure and ambiguous post-rename fsync", async (t) => {
+  const { dir, file } = await home(t);
+  const prior = await fs.readFile(file, "utf8");
+  for (const point of ["before-rename", "after-rename"]) {
+    await fs.writeFile(file, prior);
+    const result = await completion(
+      child(
+        `
+      import { transaction,putRestoredMedia,saveLocalRecovery } from ${JSON.stringify(storeURL)};
+      import fs from "node:fs/promises";
+      import { join } from "node:path";
+      import assert from "node:assert/strict";
+      const root=process.env.DAYFOLIO_HOME, ledger=join(root,"book.json");
+      const point=process.argv[1], oldId="11111111-1111-4111-8111-111111111111", newId="22222222-2222-4222-8222-222222222222";
+      const prior=await fs.readFile(ledger);
+      await fs.writeFile(join(root,oldId),"prior bytes");
+      let recovery, renamed=false;
+      const rename=fs.rename, open=fs.open;
+      fs.rename=async(from,to)=>{
+        if(to===ledger && point==="before-rename") throw Object.assign(Error("injected rename"),{code:"EIO"});
+        const out=await rename(from,to);
+        if(to===ledger) renamed=true;
+        return out;
+      };
+      fs.open=async(...args)=>{
+        const file=await open(...args);
+        if(renamed && point==="after-rename" && args[0]===root) file.sync=async()=>{throw Object.assign(Error("injected fsync"),{code:"EIO"})};
+        return file;
+      };
+      try{
+        await assert.rejects(transaction(true,async book=>{
+          // Validated snapshot bytes are saved before staging; test storage
+          // failure boundary independently of the HTTP archive parser.
+          recovery=await saveLocalRecovery(prior);
+          await putRestoredMedia(newId,Buffer.from("staged replacement bytes"));
+          book.goals=[{fixture:"new"}];
+          return new Response(null);
+        }),{code:"EIO"});
+      }finally{fs.rename=rename;fs.open=open;}
+      assert.deepEqual(await fs.readFile(join(root,".pre-import-recovery",recovery+".zip")),prior);
+      assert.equal(await fs.readFile(join(root,oldId),"utf8"),"prior bytes");
+      assert.equal(await fs.readFile(join(root,newId),"utf8"),"staged replacement bytes");
+      const state=JSON.parse(await fs.readFile(ledger,"utf8"));
+      assert.equal(state.goals.length,point==="before-rename"?0:1);
+      // Do not delete newly staged files when durable commit outcome is unknown.
+      // Reopen under an independent transaction and inspect the actual ledger.
+      await transaction(false,async book=>{
+        assert.equal(book.goals.length,state.goals.length);
+        return new Response(null);
+      });
+    `,
+        dir,
+        point,
+      ),
+    );
+    assert.equal(result.code, 0, result.stderr);
+  }
+});

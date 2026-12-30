@@ -1,5 +1,6 @@
 import { createHash, randomUUID, scrypt, timingSafeEqual } from "node:crypto";
 import fs from "node:fs/promises";
+import { constants } from "node:fs";
 import path from "node:path";
 import os from "node:os";
 import postgres from "postgres";
@@ -364,9 +365,23 @@ export async function putRestoredMedia(name: string, data: Buffer) {
   const destination = path.join(root, name);
   const temp = path.join(root, ".restore-" + randomUUID());
   try {
-    await fs.writeFile(temp, data, { mode: 0o600, flag: "wx" });
+    const file = await fs.open(temp, "wx", 0o600);
+    try {
+      await file.writeFile(data);
+      await file.sync();
+    } finally {
+      await file.close();
+    }
     try {
       await fs.link(temp, destination);
+      if (process.platform !== "win32") {
+        const directory = await fs.open(root, "r");
+        try {
+          await directory.sync();
+        } finally {
+          await directory.close();
+        }
+      }
       return true;
     } catch (err: any) {
       if (err.code !== "EEXIST") throw err;
@@ -381,6 +396,115 @@ export async function putRestoredMedia(name: string, data: Buffer) {
     }
   } finally {
     await fs.rm(temp, { force: true });
+  }
+}
+// Owner recovery archives are local-only, never part of the journal or portable
+// backup manifest. UUID names are generated here and may not be user paths.
+const recoveryDir = path.join(root, ".pre-import-recovery");
+const recoveryName =
+  /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.zip$/;
+async function ensureRecoveryDir() {
+  if (!local) fail(404, "route");
+  await fs.mkdir(recoveryDir, { recursive: true, mode: 0o700 });
+  const info = await fs.lstat(recoveryDir);
+  if (!info.isDirectory() || info.isSymbolicLink())
+    fail(503, "recovery_unavailable");
+  await fs.chmod(recoveryDir, 0o700);
+  if (process.platform !== "win32") {
+    const directory = await fs.open(root, "r");
+    try {
+      await directory.sync();
+    } finally {
+      await directory.close();
+    }
+  }
+}
+export async function requireRestoreCapacity(bytes: number) {
+  if (!local) fail(404, "route");
+  const stats = await fs.statfs(root, { bigint: true });
+  if (BigInt(bytes) > stats.bavail * stats.bsize) fail(409, "restore_space");
+}
+export async function checkRestoredMedia(name: string, data: Buffer) {
+  if (!local || !/^[0-9a-f-]{36}(-thumb)?$/.test(name))
+    fail(400, "restore_file");
+  const destination = path.join(root, name);
+  try {
+    const info = await fs.lstat(destination);
+    if (
+      !info.isFile() ||
+      info.size !== data.length ||
+      hash(await fs.readFile(destination)) !== hash(data)
+    )
+      fail(409, "restore_media_conflict");
+    return true;
+  } catch (e: any) {
+    if (e.code === "ENOENT") return false;
+    throw e;
+  }
+}
+export async function readRecoveryMedia(name: string, limit: number) {
+  if (!local || !/^[0-9a-f-]{36}(-thumb)?$/.test(name))
+    fail(400, "restore_file");
+  const handle = await fs.open(
+    path.join(root, name),
+    constants.O_RDONLY | constants.O_NOFOLLOW,
+  );
+  try {
+    const info = await handle.stat();
+    if (!info.isFile() || info.size <= 0 || info.size > limit)
+      fail(422, "restore_integrity");
+    const bytes = await handle.readFile();
+    if (bytes.length !== info.size || bytes.length > limit)
+      fail(422, "restore_integrity");
+    return bytes;
+  } finally {
+    await handle.close();
+  }
+}
+export async function saveLocalRecovery(bytes: Buffer) {
+  await ensureRecoveryDir();
+  const id = randomUUID();
+  const file = path.join(recoveryDir, id + ".zip");
+  await replacePrivateFile(file, bytes);
+  const check = await fs.readFile(file);
+  if (hash(check) !== hash(bytes)) fail(503, "recovery_unavailable");
+  return id;
+}
+export async function listLocalRecovery() {
+  await ensureRecoveryDir();
+  const entries = await fs.readdir(recoveryDir, { withFileTypes: true });
+  const valid = await Promise.all(
+    entries
+      .filter((e) => e.isFile() && recoveryName.test(e.name))
+      .slice(0, 1000)
+      .map(async (e) => {
+        const info = await fs.lstat(path.join(recoveryDir, e.name));
+        return {
+          id: recoveryName.exec(e.name)![1],
+          created_at: new Date(info.mtimeMs).toISOString(),
+          bytes: info.size,
+        };
+      }),
+  );
+  return valid
+    .sort((a, b) => b.created_at.localeCompare(a.created_at))
+    .slice(0, 20);
+}
+export async function readLocalRecovery(id: string, limit: number) {
+  await ensureRecoveryDir();
+  const name = id + ".zip";
+  if (!recoveryName.test(name)) fail(400, "invalid");
+  const file = await fs.open(
+    path.join(recoveryDir, name),
+    constants.O_RDONLY | constants.O_NOFOLLOW,
+  );
+  try {
+    const info = await file.stat();
+    if (!info.isFile() || info.size <= 0 || info.size > limit)
+      fail(422, "restore_integrity");
+    return await file.readFile();
+  } finally {
+    await file.close();
   }
 }
 export async function read(id: string) {

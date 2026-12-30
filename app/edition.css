@@ -2814,6 +2814,20 @@ dialog {
   font-size: 13px;
   overflow-wrap: anywhere;
 }
+.backup-preview label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.backup-preview input[type="checkbox"] {
+  width: auto;
+  flex: none;
+}
+.backup-import-body select {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+}
 .backup-preview strong {
   display: flex;
   align-items: center;

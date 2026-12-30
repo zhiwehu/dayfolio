@@ -9,6 +9,9 @@ import {
   canRestore,
   parseBackup,
   importLimit,
+  restoreFingerprint,
+  restoreCounts,
+  recoveryArchive,
 } from "../../../../lib/backup-restore";
 import { fullBackupManifest } from "../../../../lib/full-backup";
 import { randomBytes, randomUUID as uuid } from "node:crypto";
@@ -44,6 +47,11 @@ import {
   read,
   put,
   putRestoredMedia,
+  checkRestoredMedia,
+  requireRestoreCapacity,
+  saveLocalRecovery,
+  listLocalRecovery,
+  readLocalRecovery,
   remove,
   max,
   accessURL,
@@ -67,7 +75,13 @@ const text = z.string().max(6000),
 const rate = new Map<string, number>();
 const restoreTickets = new Map<
   string,
-  { session: string; sha256: string; expires: number }
+  {
+    session: string;
+    sha256: string;
+    expires: number;
+    overwrite?: boolean;
+    destination?: string;
+  }
 >();
 async function handle(r: NextRequest) {
   const request_id = uuid();
@@ -107,6 +121,8 @@ async function handle(r: NextRequest) {
           "backup/import-preview",
           "backup/import-authorize",
           "backup/import-restore",
+          "backup/import-recovery-list",
+          "backup/import-recovery",
         ].includes(path))
     )
       fail(404, "route");
@@ -266,7 +282,9 @@ async function handle(r: NextRequest) {
       path !== "backup/full" &&
       path !== "pairing/status" &&
       path !== "backup/import-authorize" &&
-      path !== "backup/import-preview";
+      path !== "backup/import-preview" &&
+      path !== "backup/import-recovery-list" &&
+      path !== "backup/import-recovery";
     let mediaCleanupDue = false;
     const runTransaction = (
       w: boolean,
@@ -449,15 +467,50 @@ async function handle(r: NextRequest) {
         allow();
         for (const [key, ticket] of restoreTickets)
           if (ticket.expires <= now) restoreTickets.delete(key);
-        if (path === "backup/import-authorize") {
-          if (!canRestore(b)) fail(409, "restore_not_empty");
-          const { sha256, password } = z
+        if (path === "backup/import-recovery-list")
+          return json({ recoveries: await listLocalRecovery() });
+        if (path === "backup/import-recovery") {
+          const { id, password } = z
             .strictObject({
-              sha256: z.string().regex(/^[a-f0-9]{64}$/),
+              id: z.uuid(),
               password: z.string().min(1).max(128),
               confirm: z.literal(true),
             })
             .parse(input);
+          await login("", password);
+          const data = await readLocalRecovery(id, importLimit);
+          try {
+            await parseBackup(data);
+          } catch {
+            fail(422, "restore_integrity");
+          }
+          return new Response(new Blob([data]).stream(), {
+            headers: {
+              "Content-Type": "application/zip",
+              "Content-Disposition":
+                'attachment; filename="Dayfolio-pre-import-' + id + '.zip"',
+              "Cache-Control": "private, no-store",
+            },
+          });
+        }
+        if (path === "backup/import-authorize") {
+          const { sha256, password, overwrite, destination } = z
+            .strictObject({
+              sha256: z.string().regex(/^[a-f0-9]{64}$/),
+              password: z.string().min(1).max(128),
+              confirm: z.literal(true),
+              overwrite: z.literal(true).optional(),
+              destination: z
+                .string()
+                .regex(/^[a-f0-9]{64}$/)
+                .optional(),
+            })
+            .parse(input);
+          if (overwrite) {
+            if (!destination || destination !== restoreFingerprint(b))
+              fail(409, "restore_stale");
+          } else if (!canRestore(b) || destination)
+            fail(409, "restore_not_empty");
           await login("", password);
           if (restoreTickets.size >= 10) fail(429, "restore_limit");
           const ticket = secret();
@@ -465,21 +518,32 @@ async function handle(r: NextRequest) {
             session: hash(cookie),
             sha256,
             expires: now + 5 * 60000,
+            ...(overwrite ? { overwrite, destination } : {}),
           });
           return json({ ticket });
         }
         let ticket:
-          { session: string; sha256: string; expires: number } | undefined;
+          | {
+              session: string;
+              sha256: string;
+              expires: number;
+              overwrite?: boolean;
+              destination?: string;
+            }
+          | undefined;
         const ticketKey = hash(r.headers.get("x-dayfolio-import-ticket") || "");
         if (path === "backup/import-restore") {
-          if (!canRestore(b)) fail(409, "restore_not_empty");
           ticket = restoreTickets.get(ticketKey);
+          if (!ticket?.overwrite && !canRestore(b))
+            fail(409, "restore_not_empty");
           if (
             !ticket ||
             ticket.session !== hash(cookie) ||
             ticket.expires <= now
           )
             fail(403, "restore_ticket");
+          if (ticket?.overwrite && ticket.destination !== restoreFingerprint(b))
+            fail(409, "restore_stale");
         }
         const bytes = await body(importLimit);
         if (ticket && ticket.sha256 !== hash(bytes))
@@ -491,16 +555,69 @@ async function handle(r: NextRequest) {
           return fail(422, "restore_integrity");
         }
         if (path === "backup/import-preview")
-          return json({ ...archive.summary, can_restore: canRestore(b) });
+          return json({
+            ...archive.summary,
+            can_restore: canRestore(b),
+            destination: restoreFingerprint(b),
+            current: restoreCounts(b),
+          });
         restoreTickets.delete(ticketKey);
         const created: string[] = [];
+        let recoveryId: string | undefined;
+        // Refuse ANY differing existing object before snapshot or stage writes.
+        let additionalBytes = 0;
+        for (const f of archive.files)
+          if (!(await checkRestoredMedia(f.name, f.data)))
+            additionalBytes += f.data.length;
+        if (ticket?.overwrite) {
+          const recovery = await recoveryArchive(b);
+          // Space for verified recovery ZIP, new immutable files and replacement
+          // ledger. Actual ENOSPC is still fail-closed at every write.
+          await requireRestoreCapacity(
+            recovery.length +
+              additionalBytes +
+              Buffer.byteLength(JSON.stringify(archive.book)) +
+              Buffer.byteLength(JSON.stringify(b)) +
+              1024 * 1024,
+          );
+          recoveryId = await saveLocalRecovery(recovery);
+        }
         try {
           for (const f of archive.files)
             if (await putRestoredMedia(f.name, f.data)) created.push(f.name);
           // Retain the destination login session; no source credential is restored.
           const { tokens, pairings, sessions, ...content } = archive.book;
+          if (ticket?.overwrite) {
+            const incoming = new Set(archive.book.media.map((m) => m.id));
+            for (const m of b.media) {
+              if (m.ready && !incoming.has(m.id)) {
+                enqueueCleanup(b, m.id, Date.now());
+                enqueueCleanup(b, m.id + "-thumb", Date.now());
+              }
+              if (m.upload_id && !m.ready && !m.alias)
+                enqueueCleanup(b, "staging-" + m.upload_id, Date.now());
+            }
+            // Drop conflicting old cleanup entries rather than erase an incoming
+            // media UUID. Keep the revocation records to deny lost credentials.
+            b.media_cleanup = b.media_cleanup.filter(
+              (x) => !incoming.has(x.key.replace(/-thumb$/, "")),
+            );
+            for (const grant of b.tokens)
+              if (!grant.revoked) {
+                grant.revoked = true;
+                grant.revoked_at = Date.now();
+              }
+            b.pairings = [];
+            mediaCleanupDue = b.media_cleanup.some(
+              (x) => x.after <= Date.now(),
+            );
+          }
           Object.assign(b, content);
-          return json({ ok: true, ...archive.summary });
+          return json({
+            ok: true,
+            ...archive.summary,
+            ...(recoveryId ? { recovery_id: recoveryId } : {}),
+          });
         } catch (err) {
           for (const name of created) await remove(name).catch(() => {});
           throw err;
@@ -1506,6 +1623,13 @@ async function handle(r: NextRequest) {
       }
       return fail(404, "route");
     });
+    // A restore's previous bytes are recoverable in its private ZIP. Remove only
+    // unreferenced old media after the new ledger transaction has committed.
+    if (path === "backup/import-restore" && result.ok && mediaCleanupDue)
+      await transaction(true, async (b) => {
+        await drainCleanup(b, Date.now(), remove);
+        return json({ ok: true });
+      }).catch(() => undefined);
     // External byte cleanup must follow, never precede, the ledger commit.
     if (
       p === "media" &&
