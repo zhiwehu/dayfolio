@@ -12,12 +12,14 @@ out="$(cd "$out" && pwd)"
 app="$out/Dayfolio.app"
 [[ ! -e "$app" ]] || { echo "Choose an empty output directory."; exit 1; }
 
+node scripts/release-version.mjs check
 npm ci --no-audit --no-fund
 NEXT_TELEMETRY_DISABLED=1 npm run build
 
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources/bin" "$app/Contents/Resources/app"
 resources="$app/Contents/Resources"
-cp desktop/macos/Info.plist "$app/Contents/Info.plist"
+node scripts/release-version.mjs render-plist "$app/Contents/Info.plist"
+plutil -lint "$app/Contents/Info.plist"
 swiftc -swift-version 5 -parse-as-library -O -target arm64-apple-macos13.0 -framework AppKit desktop/macos/DayfolioLauncher.swift -o "$app/Contents/MacOS/Dayfolio"
 cp "$(command -v node)" "$resources/bin/node"
 cp desktop/macos/dayfolio-connect "$resources/bin/dayfolio-connect"

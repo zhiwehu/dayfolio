@@ -7,6 +7,21 @@ app="$(cd "$app" && pwd)"
 resources="$app/Contents/Resources"
 node="$resources/bin/node"
 helper="$resources/bin/dayfolio-connect"
+# Check the actual bundled package/lock and generated plist, not just
+# the source commit metadata; exact version/build must survive packaging.
+metadata="$("$node" --input-type=module - "$resources/app" <<'JS'
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+const root=process.argv[2];
+const {validateManifest}=await import(pathToFileURL(join(root,"scripts/release-version.mjs")));
+const pkg=JSON.parse(await readFile(join(root,"package.json"),"utf8"));
+const lock=JSON.parse(await readFile(join(root,"package-lock.json"),"utf8"));
+console.log(JSON.stringify(validateManifest(pkg,lock)));
+JS
+)"
+[[ "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Contents/Info.plist")" == "$("$node" -p 'JSON.parse(process.argv[1]).version' "$metadata")" ]]
+[[ "$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$app/Contents/Info.plist")" == "$("$node" -p 'JSON.parse(process.argv[1]).build' "$metadata")" ]]
 fixture="$(mktemp -d)"
 server_pid=""
 cleanup() {
@@ -72,4 +87,4 @@ wait "$server_pid" || true
 server_pid=""
 codesign --verify --deep --strict --verbose=2 "$app"
 [[ "$(/usr/libexec/PlistBuddy -c 'Print LSUIElement' "$app/Contents/Info.plist")" == false ]]
-echo "PASS: sealed bundle remains valid after browsing; Dock app enabled"
+echo "PASS: sealed bundle remains valid after browsing; Dock app enabled; package and plist versions agree"

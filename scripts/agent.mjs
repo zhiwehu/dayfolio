@@ -5,6 +5,7 @@ import { createHash } from "node:crypto";
 import { setTimeout as wait } from "node:timers/promises";
 import { realpath, stat, readFile } from "node:fs/promises";
 import { resolve, basename, sep } from "node:path";
+import { parseVersion } from "./release-version.mjs";
 const env = process.env,
   base = new URL(env.DAYFOLIO_URL || "http://127.0.0.1:3000").origin;
 if (
@@ -12,8 +13,12 @@ if (
   !(/^http:\/\/127\.0\.0\.1:\d+$/.test(base) || base.startsWith("https://"))
 )
   throw Error("Dayfolio requires a scoped token and HTTPS or loopback.");
+const { version } = JSON.parse(
+  await readFile(new URL("../package.json", import.meta.url), "utf8"),
+);
+parseVersion(version);
 const server = new McpServer(
-  { name: "dayfolio", version: "1.0.0" },
+  { name: "dayfolio", version },
   {
     instructions: await readFile(
       new URL("../skills/dayfolio/SKILL.md", import.meta.url),
