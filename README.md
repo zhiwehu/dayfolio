@@ -105,16 +105,16 @@ Do not expose the local loopback service or its data directly to the internet.
 2. Select **连接新助手** (Connect a new assistant), give it a name, and copy the connection instructions to your assistant's chat.
 3. Follow the authorization request:
    - **Local:** An assistant with trusted local execution starts a pairing request. Compare its eight-character identifier in Dayfolio and approve it yourself. The same instructions complete or check the connection.
-   - **Hosted:** On first connection, give the dedicated connection code only through the assistant's secure credential field, never in ordinary chat.
+   - **Hosted:** The assistant starts a five-minute request using its own securely stored credential. Compare its name and eight-character identifier in Dayfolio and approve it yourself. No Mac or copied secret is needed. If secure automatic pairing is unsupported, the explicitly selected manual credential field remains a compatibility option.
 4. After the assistant verifies the connection, decide whether to enable automatic recording in that conversation.
 
 For future checks or updates, copy the same connection instructions from the corresponding assistant card. Do not create another grant unnecessarily. You can disconnect an assistant at any time without deleting your journal.
 
-**Assistant compatibility matters.** Dayfolio does not embed a model or automatically read your chat history. The assistant must be able to securely invoke the service. Local assistants need authorized local execution or safe loopback access; remote assistants require HTTPS access or an authorized local bridge. Chat-only assistants cannot write to Dayfolio. Local devices must be awake to receive local requests.
+**Assistant compatibility matters.** Dayfolio does not embed a model or automatically read your chat history. The assistant must be able to securely invoke the service. Local assistants need authorized local execution or safe loopback access; remote assistants require HTTPS access and secure persistent credential storage, or an authorized local bridge. A reset may require explicit reauthorization. Chat-only assistants cannot write to Dayfolio. Local devices must be awake to receive local requests.
 
 | Tested connection route | Status |
 | --- | --- |
-| Dot (ChatGPT personal assistant) → hosted HTTPS | Verified |
+| Dot (ChatGPT personal assistant) → hosted HTTPS | Previously verified with manual credentials; automatic pairing and retention across fresh workers remain conditional on supported secure storage |
 | Muse → hosted HTTPS | Verified by the project owner |
 | Grok Bot → local Docker via an authorized Mac bridge | Verified with the manual local credential route |
 | Local quick pairing via the bundled connection tool | Tested by CI and on macOS |

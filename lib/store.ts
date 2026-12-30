@@ -43,12 +43,15 @@ const empty = () => ({
   periods: [] as any[],
   audit: [] as any[],
 });
-export type Book = ReturnType<typeof empty>;
+export type Book = ReturnType<typeof empty> & {
+  pairing_budget?: { until: number; count: number };
+};
 let sql: ReturnType<typeof postgres> | undefined;
 const lock = globalThis as typeof globalThis & { bookQueue?: Promise<void> };
 export async function transaction(
   write: boolean,
   fn: (b: Book) => Promise<Response>,
+  skipUnchanged = false,
 ): Promise<Response> {
   if (local) {
     if (
@@ -71,8 +74,12 @@ export async function transaction(
             if (e.code === "ENOENT") return empty();
             throw e;
           });
+        const before = skipUnchanged && write ? JSON.stringify(b) : undefined;
         const out = await fn(b);
-        if (write) await replacePrivateFile(file, JSON.stringify(b));
+        if (write) {
+          const after = JSON.stringify(b);
+          if (after !== before) await replacePrivateFile(file, after);
+        }
         return out;
       });
     } finally {
@@ -95,8 +102,9 @@ export async function transaction(
       : await t`select body from journal.books where owner_id=${owner!}`;
     if (!row) fail(503, "owner_missing");
     const b = Object.assign(empty(), row.body);
+    const before = skipUnchanged && write ? JSON.stringify(b) : undefined;
     const out = await fn(b);
-    if (write)
+    if (write && (before === undefined || before !== JSON.stringify(b)))
       await t`update journal.books set body=${t.json(b)} where owner_id=${owner!}`;
     return out;
   })) as Response;

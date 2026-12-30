@@ -117,7 +117,15 @@ async function handle(r: NextRequest) {
     const k =
       Math.floor(Date.now() / 60000) +
       ":" +
-      (p === "login" ? "login" : sensitive ? path : hash(bearer || cookie));
+      (p === "login"
+        ? "login"
+        : path === "pairing/start"
+          ? path
+          : p === "pairing"
+            ? path + ":" + hash(bearer || cookie)
+            : sensitive
+              ? path
+              : hash(bearer || cookie));
     if (rate.size > 2000) rate.clear();
     rate.set(k, (rate.get(k) || 0) + 1);
     if (rate.get(k)! > (p === "login" || sensitive ? 12 : 300))
@@ -145,13 +153,59 @@ async function handle(r: NextRequest) {
     };
     const input =
       !get && method !== "PUT" && !rawImport
-        ? JSON.parse((await body(512000)).toString() || "{}")
+        ? JSON.parse(
+            (await body(p === "pairing" ? 2048 : 512000)).toString() || "{}",
+          )
         : {};
-    // Pairing is only available on an initialized loopback installation.
-    // The agent generates the bearer locally; the server stores only its hash.
+    const startSchema = z.strictObject({
+      name: z
+        .string()
+        .trim()
+        .min(1)
+        .max(60)
+        .refine((v) => !/\p{C}/u.test(v)),
+      credential_hash: z.string().regex(/^[a-f0-9]{64}$/),
+    });
+    let startData: z.infer<typeof startSchema> | undefined;
+    // Local and hosted pairing use the same independently generated bearer.
+    // Public starts never carry a cookie or bearer; exact Origin is required
+    // even for non-browser agents. Browser requests from other sites are rejected.
     if (p === "pairing") {
-      if (!local || !post) fail(404, "route");
-      if (await localSetupAvailable()) fail(409, "not_initialized");
+      if (
+        !post ||
+        ![
+          "pairing/start",
+          "pairing/status",
+          "pairing/approve",
+          "pairing/deny",
+        ].includes(path)
+      )
+        fail(404, "route");
+      if (
+        r.headers.get("origin") !== origin ||
+        r.headers.get("sec-fetch-site") === "cross-site"
+      )
+        fail(403, "origin");
+      if (path === "pairing/start") {
+        if (bearer || r.headers.has("cookie")) fail(403, "origin");
+        startData = startSchema.parse(input);
+      }
+      if (path === "pairing/status") {
+        if (
+          !(local
+            ? bearer?.startsWith("Bearer ")
+            : /^Bearer [A-Za-z0-9_-]{43}$/.test(bearer || "")) ||
+          r.headers.has("cookie")
+        )
+          fail(403, "agent_only");
+        z.strictObject({ id: z.uuid() }).parse(input);
+      }
+      if (path === "pairing/approve" || path === "pairing/deny") {
+        if (bearer) fail(403, "scope");
+        if (!cookie) fail(401, "unauthorized");
+        z.strictObject({ id: z.uuid() }).parse(input);
+      }
+      if (local && (await localSetupAvailable())) fail(409, "not_initialized");
     }
     // First setup exists only on the local loopback deployment.
     if (path === "setup") {
@@ -202,26 +256,28 @@ async function handle(r: NextRequest) {
       path !== "backup/import-authorize" &&
       path !== "backup/import-preview";
     let mediaCleanupDue = false;
-    const result = await transaction(write, async (b) => {
+    const runTransaction = (
+      w: boolean,
+      fn: Parameters<typeof transaction>[1],
+    ) => transaction(w, fn, path === "pairing/start" && !local);
+    const result = await runTransaction(write, async (b) => {
       const now = Date.now();
       if (path === "pairing/start") {
         if (bearer || cookie || r.headers.get("origin") !== origin)
           fail(403, "origin");
-        const data = z
-          .strictObject({
-            name: z.string().trim().min(1).max(60),
-            credential_hash: z.string().regex(/^[a-f0-9]{64}$/),
-          })
-          .parse(input);
+        const data = startData ?? fail(400, "invalid");
         b.pairings = b.pairings.filter((p) => p.expires > now);
         if (
           b.tokens.some(
             (t) =>
               t.hash === data.credential_hash ||
-              (!t.revoked && t.expires > now && t.name.trim() === data.name),
+              (local &&
+                !t.revoked &&
+                t.expires > now &&
+                t.name.trim() === data.name),
           )
         )
-          fail(409, "active_grant");
+          fail(409, local ? "active_grant" : "pairing_unavailable");
         const old = b.pairings.find((p) => p.hash === data.credential_hash);
         if (old) {
           if (old.name !== data.name) fail(409, "pairing_conflict");
@@ -232,6 +288,18 @@ async function handle(r: NextRequest) {
           });
         }
         if (b.pairings.length >= 10) fail(429, "pairing_limit");
+        // This cap is persistent across workers/cold starts and survives denial
+        // or approval; only new accepted requests consume it. The owner row lock
+        // serializes competing starts. No growing rate-limit map in the ledger.
+        if (!local) {
+          const budget = b.pairing_budget;
+          if (budget && budget.until > now && budget.count >= 10)
+            fail(429, "pairing_limit");
+          b.pairing_budget =
+            budget && budget.until > now
+              ? { until: budget.until, count: budget.count + 1 }
+              : { until: now + 5 * 60000, count: 1 };
+        }
         const pending = {
           id: uuid(),
           name: data.name,
@@ -247,7 +315,13 @@ async function handle(r: NextRequest) {
       }
       if (path === "pairing/status") {
         const { id } = z.strictObject({ id: z.uuid() }).parse(input);
-        if (!bearer?.startsWith("Bearer ") || cookie) fail(403, "agent_only");
+        if (
+          !(local
+            ? bearer?.startsWith("Bearer ")
+            : /^Bearer [A-Za-z0-9_-]{43}$/.test(bearer || "")) ||
+          cookie
+        )
+          fail(403, "agent_only");
         const digest = hash(bearer!.slice(7));
         const grant = b.tokens.find(
           (t) => t.pairing_id === id && t.hash === digest,
@@ -571,11 +645,9 @@ async function handle(r: NextRequest) {
             .filter((x) => x.count || x.pending)
             .slice(-5)
             .reverse(),
-          pairings: local
-            ? b.pairings
-                .filter((p) => p.expires > now)
-                .map(({ hash, ...p }) => p)
-            : [],
+          pairings: b.pairings
+            .filter((p) => p.expires > now)
+            .map(({ hash, ...p }) => p),
           tokens: b.tokens.map(({ hash, ...t }) => t),
           characters: b.characters,
           goals: b.goals,

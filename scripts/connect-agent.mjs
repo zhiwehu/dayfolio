@@ -96,7 +96,8 @@ async function call(
 }
 // One entry point for initial pairing, completion and subsequent checks.
 // A stopped grant must never be silently replaced.
-if (command === "connect") command = state ? "check" : "start";
+if (command === "connect")
+  command = state?.id || state?.active || state?.stopped ? "check" : "start";
 try {
   if (command === "start") {
     if (state?.stopped || state?.active)
@@ -107,11 +108,20 @@ try {
       state = {
         token: randomBytes(32).toString("base64url"),
         name: name.trim(),
+        created_at: Date.now(),
       };
       // Reserve the profile atomically so concurrent helpers cannot silently replace it.
       await writeFile(file, JSON.stringify(state), { mode: 0o600, flag: "wx" });
     }
-    if (!state.id || state.expires <= Date.now()) {
+    if (
+      (state.id && state.expires <= Date.now()) ||
+      (!state.id && state.created_at && state.created_at + 300000 <= Date.now())
+    ) {
+      state.stopped = true;
+      await save();
+      throw Error("Pairing expired. Start a new explicit pairing.");
+    }
+    if (!state.id) {
       const p = await call(
         "pairing/start",
         { name: state.name, credential_hash: digest(state.token) },
