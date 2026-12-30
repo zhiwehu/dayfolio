@@ -2792,52 +2792,182 @@ dialog {
   flex: none;
   color: var(--green);
 }
-.backup-import-body,
-.backup-import-body form {
+.backup-import-body {
   display: grid;
-  gap: 12px;
+  gap: 10px;
   min-width: 0;
   padding: 8px 0;
 }
-.backup-import-body input {
+.backup-select {
+  min-height: 52px;
+  background: var(--wash);
+  color: var(--green);
+  border: 1px dashed var(--line);
+}
+.backup-file {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) auto auto;
+  gap: 6px;
+  align-items: center;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 6px 8px;
+}
+.backup-file > svg {
+  width: 20px;
+  color: var(--green);
+}
+.backup-file-name {
   min-width: 0;
-  width: 100%;
-  max-width: 100%;
+  display: grid;
+  gap: 2px;
+}
+.backup-file-name strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+}
+.backup-file-name small,
+.backup-recovery-row small {
+  color: var(--dim);
+}
+.backup-file button {
+  font-size: 13px;
+  color: var(--green);
+  padding: 0 4px;
+}
+.backup-file .backup-clear {
+  color: var(--dim);
 }
 .backup-preview {
   display: grid;
-  gap: 6px;
+  gap: 5px;
   background: var(--wash);
   border: 1px solid var(--line);
-  border-radius: 13px;
+  border-radius: 12px;
   padding: 12px;
   font-size: 13px;
   overflow-wrap: anywhere;
 }
-.backup-preview label {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.backup-preview input[type="checkbox"] {
-  width: auto;
-  flex: none;
-}
-.backup-import-body select {
-  width: 100%;
-  min-width: 0;
-  max-width: 100%;
-}
 .backup-preview strong {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
+  color: var(--green);
 }
 .backup-preview svg {
   width: 16px;
   height: 16px;
+  flex: none;
+}
+.backup-error {
+  color: var(--red);
+  overflow-wrap: anywhere;
+}
+.backup-recoveries {
+  border-top: 1px dashed var(--line);
+  padding-top: 4px;
+}
+.backup-recoveries summary small {
+  margin-left: auto;
+}
+.backup-recovery-list {
+  display: grid;
+  gap: 4px;
+}
+.backup-recovery-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+  padding: 6px 4px;
+  border-bottom: 1px solid var(--line);
+}
+.backup-recovery-row > div {
+  display: grid;
+  min-width: 0;
+}
+.backup-recovery-row strong {
+  font-size: 13px;
+}
+.backup-recovery-row button {
   color: var(--green);
   flex: none;
+}
+.backup-retry {
+  font-size: 13px;
+  color: var(--dim);
+}
+dialog.backup-confirm {
+  background: var(--paper);
+  color: var(--ink);
+  width: min(420px, calc(100vw - 28px));
+  max-height: 88dvh;
+  border: 1px solid var(--line);
+  overflow: auto;
+}
+.backup-confirm section {
+  display: grid;
+  gap: 12px;
+  padding: 20px;
+}
+.backup-confirm h2 {
+  margin: 0;
+  min-height: 0;
+  font-size: 20px;
+}
+.backup-confirm p {
+  margin: 0;
+  font-size: 13px;
+  color: var(--dim);
+}
+.backup-compare {
+  display: grid;
+  gap: 3px;
+  background: var(--wash);
+  border-radius: 10px;
+  padding: 9px 10px;
+  min-width: 0;
+  font-size: 13px;
+}
+.backup-confirm form,
+.backup-confirm form label {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.backup-confirm input {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+}
+.backup-confirm-actions {
+  display: grid;
+  grid-template-columns: 1fr 1.35fr;
+  gap: 8px;
+  margin-top: 6px;
+}
+.backup-replace-confirm {
+  background: var(--red);
+  color: #fff;
+}
+.backup-replace-confirm:enabled:hover {
+  background: var(--ink);
+}
+@media (max-width: 360px) {
+  .backup-file {
+    grid-template-columns: 16px minmax(0, 1fr) auto auto;
+    gap: 3px;
+    padding: 4px;
+  }
+  .backup-file > svg {
+    width: 16px;
+  }
+  .backup-confirm section {
+    padding: 16px;
+  }
 }
 
 /* The illustration slot exists before either the thumbnail or original loads.

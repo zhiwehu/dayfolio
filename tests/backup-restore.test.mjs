@@ -228,19 +228,116 @@ test("owner-only browser ZIP restore, exact attachments and nonempty protection"
       await page.goto(origin + "/settings");
       const panel = page.locator(".backup-import");
       await panel.getByText("导入完整手账").click();
-      await panel.locator('input[type="file"]').setInputFiles({
+      const input = panel.locator('input[type="file"]');
+      const slow = makeArchive({
+        ...book,
+        days: {
+          ...book.days,
+          "2026-01-11": {
+            revision: 0,
+            events: [],
+            comics: [],
+            review: null,
+            comic_pending: false,
+          },
+        },
+      });
+      let releaseSlow, markSlow;
+      const held = new Promise((r) => (releaseSlow = r)),
+        seen = new Promise((r) => (markSlow = r));
+      await page.route("**/api/v1/backup/import-preview", async (route) => {
+        if (route.request().postDataBuffer()?.equals(slow)) {
+          const response = await route.fetch();
+          markSlow();
+          await held;
+          await route.fulfill({ response }).catch(() => {});
+        } else await route.continue();
+      });
+      await input.setInputFiles({
+        name: "old-selection.zip",
+        mimeType: "application/zip",
+        buffer: slow,
+      });
+      await Promise.race([
+        seen,
+        wait(10000).then(() => {
+          throw Error("slow preview not observed");
+        }),
+      ]);
+      await input.setInputFiles({
         name: "test.zip",
         mimeType: "application/zip",
         buffer: archive,
       });
-      await panel.getByRole("button", { name: "查看备份内容" }).click();
-      await panel.getByText("备份校验通过，请确认下面的内容。").waitFor();
+      await panel.getByText("备份校验通过", { exact: true }).waitFor();
+      releaseSlow();
+      await page.unroute("**/api/v1/backup/import-preview");
+      assert.equal(
+        await panel.getByText("test.zip", { exact: true }).count(),
+        1,
+      );
+      assert.equal(
+        await panel.getByText("old-selection.zip", { exact: true }).count(),
+        0,
+      );
+      assert.equal(
+        await panel.getByText(/1 天 · 1 条记录 · 2 个附件/).count(),
+        1,
+      );
+      assert.equal(
+        await panel.getByRole("button", { name: "查看备份内容" }).count(),
+        0,
+      );
+      assert.equal(await panel.locator(".backup-recoveries").count(), 0);
+      await panel.getByRole("button", { name: "移除所选备份" }).click();
+      assert.equal(
+        await panel
+          .getByRole("button", { name: "恢复手账", exact: true })
+          .count(),
+        0,
+      );
+      await input.setInputFiles({
+        name: "empty.zip",
+        mimeType: "application/zip",
+        buffer: Buffer.alloc(0),
+      });
+      await panel.getByRole("alert").waitFor();
+      assert.equal(
+        await panel
+          .getByRole("button", { name: "恢复手账", exact: true })
+          .count(),
+        0,
+      );
+      // Re-select the original file, even after the native input was reset.
+      await input.setInputFiles({
+        name: "test.zip",
+        mimeType: "application/zip",
+        buffer: archive,
+      });
+      await panel.getByText("备份校验通过", { exact: true }).waitFor();
       assert.equal(
         await page.evaluate(() => document.documentElement.scrollWidth),
         320,
       );
-      await panel.getByLabel("导入确认密码").fill(password);
-      await panel.getByRole("button", { name: "确认恢复手账" }).click();
+      assert.equal(await panel.getByRole("dialog").count(), 0);
+      await panel
+        .getByRole("button", { name: "恢复手账", exact: true })
+        .click();
+      const dialog = panel.getByRole("dialog");
+      await dialog.waitFor();
+      await dialog.getByRole("button", { name: "取消" }).click();
+      await dialog.waitFor({ state: "hidden" });
+      assert.deepEqual(
+        JSON.parse(await readFile(join(dir, "book.json"), "utf8")).days,
+        {},
+      );
+      await panel
+        .getByRole("button", { name: "恢复手账", exact: true })
+        .click();
+      await dialog.getByLabel("当前登录密码").fill(password);
+      await dialog
+        .getByRole("button", { name: "确认恢复", exact: true })
+        .click();
       await panel.getByText(/恢复成功/).waitFor();
     } finally {
       await browser.close();
@@ -379,17 +476,63 @@ test("owner-only browser ZIP restore, exact attachments and nonempty protection"
         mimeType: "application/zip",
         buffer: replacement,
       });
-      await panel.getByRole("button", { name: "查看备份内容" }).click();
-      await panel.getByText("当前本地手账", { exact: true }).waitFor();
-      assert.equal(
-        await panel.getByRole("button", { name: "确认覆盖整本手账" }).count(),
-        0,
-      );
-      await panel.getByLabel("覆盖导入（不合并）").check();
-      await panel.getByRole("button", { name: "确认覆盖整本手账" }).waitFor();
+      await panel.getByText("备份校验通过", { exact: true }).waitFor();
+      assert.equal(await panel.getByRole("dialog").count(), 0);
+      assert.equal(await panel.getByLabel("当前登录密码").count(), 0);
+      const replace = panel.getByRole("button", {
+        name: "替换当前手账",
+        exact: true,
+      });
+      await replace.click();
+      const dialog = panel.getByRole("dialog");
+      await dialog.getByText("当前手账", { exact: true }).waitFor();
+      await dialog.getByText(/将被替换，不会合并/).waitFor();
       assert.equal(
         await page.evaluate(() => document.documentElement.scrollWidth),
         320,
+      );
+      await dialog.getByRole("button", { name: "取消" }).click();
+      await dialog.waitFor({ state: "hidden" });
+      assert.deepEqual(
+        JSON.parse(await readFile(join(dir, "book.json"), "utf8")),
+        seeded,
+      );
+      // Simulate a ticket expiration at the UI boundary; no second automatic
+      // authorize/restore attempt and no actual ledger mutation.
+      let authorizeCalls = 0,
+        restoreCalls = 0;
+      await page.route("**/api/v1/backup/import-authorize", async (route) => {
+        authorizeCalls++;
+        const request = route.request().postDataJSON();
+        assert.equal(request.overwrite, true);
+        assert.equal(request.confirm, true);
+        assert.equal(typeof request.destination, "string");
+        await route.fulfill({
+          status: 200,
+          json: { ticket: "synthetic-expired-ticket" },
+        });
+      });
+      await page.route("**/api/v1/backup/import-restore", async (route) => {
+        restoreCalls++;
+        await route.fulfill({
+          status: 403,
+          json: { error: { code: "restore_ticket" } },
+        });
+      });
+      await replace.click();
+      await dialog.getByLabel("当前登录密码").fill(password);
+      await dialog
+        .getByRole("button", { name: "确认替换", exact: true })
+        .click();
+      await dialog.getByText("确认已过期，请重新输入密码。").waitFor();
+      assert.equal(authorizeCalls, 1);
+      assert.equal(restoreCalls, 1);
+      assert.equal(await dialog.getByLabel("当前登录密码").inputValue(), "");
+      await dialog.getByRole("button", { name: "取消" }).click();
+      await dialog.waitFor({ state: "hidden" });
+      assert.deepEqual(
+        JSON.parse(await readFile(join(dir, "book.json"), "utf8")),
+        seeded,
       );
     } finally {
       await browser.close();
@@ -482,6 +625,57 @@ test("owner-only browser ZIP restore, exact attachments and nonempty protection"
   });
   assert.equal(oldZip.status, 200);
   const saved = Buffer.from(await oldZip.arrayBuffer());
+  if (!process.env.DAYFOLIO_TEST_SKIP_BROWSER) {
+    const browser = await chromium.launch(
+      process.env.DAYFOLIO_TEST_CHROMIUM
+        ? { executablePath: process.env.DAYFOLIO_TEST_CHROMIUM }
+        : {},
+    );
+    try {
+      const page = await browser.newPage({
+        viewport: { width: 320, height: 844 },
+        serviceWorkers: "block",
+        acceptDownloads: true,
+      });
+      await page.context().addCookies([
+        {
+          name: cookie.split("=")[0],
+          value: cookie.slice(cookie.indexOf("=") + 1),
+          url: origin,
+        },
+      ]);
+      await page.goto(origin + "/settings");
+      const panel = page.locator(".backup-import");
+      await panel.getByText("导入完整手账").click();
+      const old = panel.locator(".backup-recoveries");
+      await old.locator("summary").waitFor();
+      await old.locator("summary").click();
+      assert.equal(await old.locator("select,input[type=password]").count(), 0);
+      assert.match(await old.innerText(), /KB/);
+      assert.doesNotMatch(await old.innerText(), /0\.0 MB|请选择/);
+      await old.getByRole("button", { name: /下载.*恢复备份/ }).click();
+      const dialog = panel.getByRole("dialog");
+      await dialog.getByLabel("当前登录密码").fill(password);
+      const downloading = page.waitForEvent("download");
+      await dialog
+        .getByRole("button", { name: "确认下载", exact: true })
+        .click();
+      const download = await downloading;
+      assert.equal(
+        download.suggestedFilename(),
+        "Dayfolio-pre-import-" + replaced.recovery_id + ".zip",
+      );
+      assert.deepEqual(await readFile(await download.path()), saved);
+      await dialog.waitFor({ state: "hidden" });
+      assert.equal(
+        await page.evaluate(() => document.documentElement.scrollWidth),
+        320,
+      );
+    } finally {
+      await browser.close();
+    }
+  }
+
   const oldEntries = unzipSync(saved),
     prior = JSON.parse(Buffer.from(oldEntries["book.json"]).toString());
   assert.equal(prior.goals[0].value, 2600);
