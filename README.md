@@ -58,7 +58,7 @@ cd dayfolio
 docker compose up --build -d --wait
 ```
 
-Open [http://127.0.0.1:3000](http://127.0.0.1:3000). On a fresh installation, choose your own password (at least 12 characters). No cloud account or terminal-generated password is needed for ordinary first-time setup.
+Open [http://127.0.0.1:3000](http://127.0.0.1:3000). On a fresh installation, choose your own password (at least 12 characters). No cloud account or terminal-generated password is needed for ordinary first-time setup. Optionally save a one-time recovery code at setup or in Settings → Account & Security. Keep it privately; it is not part of a backup. If you forget the local password, use the saved code to reset it. Existing sessions and assistant connections are revoked, journal records remain. Without a saved recovery code, there is no in-app local password reset.
 
 To update:
 
