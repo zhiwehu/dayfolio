@@ -1,7 +1,7 @@
 {
   "name": "dayfolio",
-  "version": "1.0.0",
-  "dayfolioBuild": 2,
+  "version": "1.0.1",
+  "dayfolioBuild": 3,
   "private": true,
   "scripts": {
     "dev": "node scripts/local.mjs --dev",
