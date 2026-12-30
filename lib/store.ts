@@ -24,6 +24,7 @@ import {
   checkRecoveryCode,
   attemptRecovery,
 } from "./local-credentials.ts";
+import { hostedRestoreStorage } from "./hosted-restore-storage.mjs";
 export const env = process.env,
   local =
     (env.NODE_ENV === "development" || env.DAYFOLIO_LOCAL === "1") &&
@@ -64,6 +65,7 @@ export type Book = ReturnType<typeof empty> & {
   pairing_budget?: { until: number; count: number };
   upload_reservations?: UploadReservation[];
   local_auth_epoch?: string;
+  hosted_restore?: Record<string, unknown>;
 };
 let sql: ReturnType<typeof postgres> | undefined;
 function hostedSql() {
@@ -468,6 +470,10 @@ function client() {
     },
     requestChecksumCalculation: "WHEN_REQUIRED",
   });
+}
+export function hostedRestoreObjects() {
+  if (local) fail(404, "route");
+  return hostedRestoreStorage(client(), bucket, owner);
 }
 export const max = Math.min(Number(env.UPLOAD_MAX_BYTES) || 20971520, 20971520);
 export async function put(id: string, body: Buffer, mime: string) {
