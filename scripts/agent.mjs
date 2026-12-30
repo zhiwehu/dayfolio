@@ -183,10 +183,11 @@ register(
 );
 register(
   "write_review",
-  "依据已核实事实整理当天复盘。",
+  "依据已核实事实整理当天复盘。使用 check_day 返回的 source_revision，并把 review_revision 作为 expected_review_revision；冲突不自动覆盖。",
   {
     journal_date: date,
     source_revision: z.number().int(),
+    expected_review_revision: z.number().int().nonnegative().optional(),
     title: z.string(),
     daily_summary: z.string(),
     reflection: z.string(),

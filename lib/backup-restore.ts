@@ -57,6 +57,7 @@ const day = z.strictObject({
   events: z.array(stored),
   comics: z.array(comic),
   review: review.nullable(),
+  review_revision: revision.min(1).optional(),
 });
 const media = z
   .strictObject({
@@ -123,7 +124,9 @@ const bookSchema = z.strictObject({
     }),
   ),
   history: z.array(stored),
-  audit: z.array(z.strictObject({ id, now: revision })),
+  audit: z.array(
+    z.strictObject({ id, now: revision, event_key: digest.optional() }),
+  ),
   tokens: z.array(z.never()).length(0),
   sessions: z.array(z.never()).length(0),
   pairings: z.array(z.never()).length(0).default([]),

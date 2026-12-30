@@ -24,6 +24,7 @@ import {
   today,
   shift,
   Entry,
+  reviewVersion,
 } from "../../../../lib/model";
 import {
   cookieName,
@@ -51,6 +52,10 @@ import {
 const json = (x: unknown) =>
   NextResponse.json(x, { headers: { "Cache-Control": "private, no-store" } });
 const secret = () => randomBytes(32).toString("base64url");
+const eventKey = (e: { source_system: string; external_event_id: string }) =>
+  hash(
+    JSON.stringify(["event_identity", e.source_system, e.external_event_id]),
+  );
 const scopes = [
   "journal:write",
   "journal:read-summary",
@@ -804,7 +809,37 @@ async function handle(r: NextRequest) {
         };
         if (old) {
           if (old.digest !== digest) fail(409, "key_reused");
-          return receipt({ ...old.result, deduplicated: true });
+          const prior = Array.isArray(input)
+            ? old.result.results
+            : [old.result];
+          if (!Array.isArray(prior) || prior.length !== rows.length)
+            fail(409, "receipt_conflict");
+          const live = rows.map((row, i) => {
+            const entry =
+              b.days[row.journal_date]?.events.find(
+                (e) => e.id === prior[i]?.event_id,
+              ) ?? fail(409, "event_deleted");
+            if (
+              (entry as any).actor !== actor ||
+              entry.source_system !== row.source_system ||
+              entry.external_event_id !== row.external_event_id ||
+              (entry as any).digest !== hash(JSON.stringify(row))
+            )
+              fail(409, "receipt_conflict");
+            return {
+              event_id: entry.id,
+              revision: entry.revision,
+              deduplicated: true,
+              source_revision: b.days[row.journal_date].revision,
+            };
+          });
+          // Keep the historical top-level batch duplicate indicator, but every
+          // row is now an accurate live receipt, not a cached intermediate revision.
+          return receipt(
+            Array.isArray(input)
+              ? { results: live, deduplicated: true }
+              : live[0],
+          );
         }
         const results = rows.map((e) => {
           const prev = Object.values(b.days)
@@ -827,6 +862,8 @@ async function handle(r: NextRequest) {
               source_revision: b.days[e.journal_date].revision,
             };
           }
+          if (b.audit.some((x) => x.event_key === eventKey(e)))
+            fail(409, "external_id");
           const day = (b.days[e.journal_date] ??= blank());
           const row = {
             ...e,
@@ -847,6 +884,11 @@ async function handle(r: NextRequest) {
             deduplicated: false,
             source_revision: day.revision,
           };
+        });
+        // A batch commits as one atomic unit: all rows for a date must point
+        // to its final version, including a duplicate encountered earlier.
+        results.forEach((row, i) => {
+          row.source_revision = b.days[rows[i].journal_date].revision;
         });
         const result = Array.isArray(input) ? { results } : results[0];
         b.requests[rid] = { digest, result };
@@ -923,7 +965,7 @@ async function handle(r: NextRequest) {
           a.events = a.events.filter((x) => x !== e);
           b.history = b.history.filter((x) => x.id !== id);
           a.revision++;
-          b.audit.push({ id, now });
+          b.audit.push({ id, now, event_key: eventKey(e) });
           return json({ ok: true });
         }
       }
@@ -942,6 +984,7 @@ async function handle(r: NextRequest) {
           return json({
             journal_date: id,
             source_revision: a.revision,
+            review_revision: reviewVersion(a),
             metrics,
             goals: goals(id),
             goal_progress: progress(id, metrics),
@@ -965,16 +1008,36 @@ async function handle(r: NextRequest) {
             fail(403, "date");
           b.days[id] = a;
           if (op === "review") {
-            a.review = z
+            const { expected_review_revision, ...next } = z
               .strictObject({
                 title: text,
                 daily_summary: text,
                 reflection: text,
                 next_steps: text,
                 source_revision: rev,
+                expected_review_revision: rev.optional(),
               })
               .parse(input);
-            return json(a.review);
+            const version = reviewVersion(a);
+            if (
+              a.review &&
+              Object.entries(next).every(
+                ([key, value]) => a.review[key] === value,
+              )
+            )
+              return json({ ...a.review, review_revision: version });
+            // The fact version and review version are independent. Legacy
+            // callers can still write a first/new-facts review, but may not
+            // silently overwrite a different review for the same facts.
+            if (
+              expected_review_revision !== undefined
+                ? expected_review_revision !== version
+                : a.review?.source_revision === a.revision
+            )
+              fail(409, "review_conflict");
+            a.review = next;
+            a.review_revision = version + 1;
+            return json({ ...a.review, review_revision: a.review_revision });
           }
           if (op === "comic-pending") {
             a.comic_pending = true;

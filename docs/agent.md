@@ -106,7 +106,7 @@ node
 
 1. 用户报告已发生的事实时调用 record_message 或 POST /events，使用稳定的消息标识。只在收到回执后说已记录。跳过计划、假设和重复回顾。
 2. 有 journal:read-summary 的写入者在单日回执中可见 goal_progress。按 journal_date 汇总。actual、target 和 difference 分别表示实绩、目标和实绩减目标。单位为 kg、mL、秒或 reps（动作次数）。始终以最新回执或实时摘要中的目标为准，不能使用旧对话记忆中的目标。只反馈与消息相关的内容。unrecorded 表示无记录，不能当作零。体重仅作参考，不能把数值更高解读为达标。
-3. 收尾时调用 check_day 或 GET /days/{date}/summary，以最新目标、记录和 source_revision 调用 write_review 或 POST /days/{date}/review。简短回顾具体事实，并给出一项可行建议。不要为追赶目标安排突击饮水或运动。没有摘要权限不推断全天情况。定时触发由智能体端配置，网站不会在后台读取聊天。
+3. 收尾时调用 check_day 或 GET /days/{date}/summary，以最新目标、记录、source_revision 和 review_revision 调用 write_review 或 POST /days/{date}/review（把后者作为 expected_review_revision；0 表示未写复盘）。简短回顾具体事实，并给出一项可行建议。不要为追赶目标安排突击饮水或运动。没有摘要权限不推断全天情况。定时触发由智能体端配置，网站不会在后台读取聊天。
 
 ## 写入合同
 
@@ -131,7 +131,7 @@ node
 |meal|meal 为早餐、午餐、晚餐、加餐之一|
 |life / mood / note|空对象，正文写 raw_text|
 
-将已确认的请求在发出前保存在私密待同步目录，按消息分文件。设置 Idempotency-Key 为稳定的批次 ID，重发时保留原字段顺序和内容。成功保存 event_id、revision、source_revision 再移出队列。批次按输入顺序返回 results。相同键不同内容或同外部 ID 不同内容返回 409，停止重放。429、网络错误、5xx 指数退避加抖动，最多五次，仍失败保留队列并报告 request_id。401 停止同步并告知用户，等待明确的新授权，不自动更新或重试凭据；403 复核范围，400/422 修正输入，不能降级无鉴权。
+将已确认的请求在发出前保存在私密待同步目录，按消息分文件。设置 Idempotency-Key 为稳定的批次 ID，重发时保留原字段顺序和内容。成功保存 event_id、revision、source_revision 再移出队列。批次按输入顺序返回 results。相同键不同内容或同外部 ID 不同内容/不同授权返回 409，停止重放。相同授权、相同键、相同内容重放返回当前仍存活事件 ID、当前事件版本及当天最终事实版本，而非原先的缓存版本；批次逐项标记 deduplicated，新旧事件混合提交也返回各日期最终版本。若其中事件已被所有者删除，原键重放返回 409 event_deleted，整批不写；新键复用已删除的 source_system + external_event_id 返回一般 409 external_id。不要自动换键或身份重传被删除的事实。终止冲突后由所有者决定是否新建明确的新记录。429、网络错误、5xx 指数退避加抖动，最多五次，仍失败保留队列并报告 request_id。401 停止同步并告知用户，等待明确的新授权，不自动更新或重试凭据；403 复核范围，400/422 修正输入，不能降级无鉴权。
 
 在可信进程中注入 DAYFOLIO_TOKEN 和 DAYFOLIO_URL（仅站点 origin）。脚本只打印标识和回执，不内置样本。首次不加 --send 仅检查数量和消息 ID，实际字段校验由服务端执行。
 
@@ -146,7 +146,7 @@ printf 'Authorization: Bearer %s\n' "$DAYFOLIO_TOKEN" | curl -fsS -H @- "$DAYFOL
 
 - PATCH /events/{id} 提供 expected_revision 和修正字段。payload 整体替换。冲突先读摘要，核实新事实再决定是否更新，不盲目覆盖。
 - 上传前对实际字节算 SHA-256 小写十六进制。POST /media/init，记录 media_id、upload_id。向返回的 put_url 在五分钟内 PUT 原始字节，仅带正确 Content-Type 和长度，**不转发 Authorization 或 Cookie**。只接受配置的本机端点或可信私桶主机。POST /media/{id}/complete 提交 upload_id。以返回的 media_id 为准，同类别重复文件会复用 ID。POST /events/{id}/media 关联同日已验证照片或截图，可重试。原图缺失应列为 missing source 单独报告。
-- 写完关联后取最新 source_revision。POST /days/{date}/review 提交 title、daily_summary、reflection、next_steps 和版本。若仅写，使用最近一次变更回执。旧回执可能已过期。
+- 写完关联后取最新 source_revision。POST /days/{date}/review 提交 title、daily_summary、reflection、next_steps、source_revision 和 expected_review_revision。摘要同时提供两种版本，事实版本只随日记事实变更，复盘版本只随不同复盘保存变化。完全相同当前复盘可重放而不增加版本。旧客户端省略 expected_review_revision 仅允许首次复盘或旧事实已变化后的首次更新；同事实不同复盘返回 409 review_conflict，不自动覆盖或仅换版本重试。无摘要权限的写入方可用最近事实回执首次保存；发生复盘冲突应停下由用户决定。
 - 本人肖像漫画只用经批准的角色版本与有依据的事件。由所有者单独提供 character_version。肖像、截图、病历不默认发给生成服务。先按 comic 上传整图，再 POST /days/{date}/comics。panels 按阅读顺序列出 caption、time 和非空 linked_event_ids。只采用真实事件，环境示意。禁止向未授权模型发送原始资料。
 - 每批核对期望日期、回执 ID、累计量和版本。摘要不含原图。原图核验由所有者下载或运行备份工具完成。不要将待确认或失败上报为同步完成。
 
@@ -174,3 +174,9 @@ printf 'Authorization: Bearer %s\n' "$DAYFOLIO_TOKEN" | curl -fsS -H @- "$DAYFOL
 获一次授权的图像智能体在当日复盘后核对 check_day 与自身回执，选择四个已核实片段。遵循摘要的 comic_brief，日记主人公为成年男性，不能将本人画成女性。无肖像授权时仅用虚构人物，保持人物一致，按事件变化构图与动作，采用日系极简卡通插画、柔和色块和手绘细线，保留适当留白，画内无文字。通过 attach_image 上传 comic，再调用 register_comic，传 character_version 为 null、style 为“通用插画”，每格引用自己的事件 ID。仅使用获准的生成服务。没有足够事实就留空，不跨日复用图。
 
 生成失败调用 comic_pending 或 POST /days/{date}/comic-pending，提交当前 source_revision。旧版仍可查看。重试前核对版本，成功登记新图自动解除待更新。完全相同的请求可重放，新版本需新图。未送达的请求由客户端保留重试。
+
+### 同步回执的边界
+
+服务器事务保证同一已授权身份下的幂等请求与事件外部标识去重，不等于客户端持久队列：聊天智能体无法可靠保存待发内容、原始键或凭据时，应如实报告未确认，不承诺跨会话自动补录。不同来源主动使用不同外部标识的语义重复不会被服务器自动合并。授权轮换不继承旧授权的更正/回执权限。
+
+所有者删除事件后，只保存原有删除审计 ID、时间与来源与外部标识的 SHA-256 摘要（不保留原文、体重、饮食等内容），用于阻止同一外部标识自动复活。完整 ZIP 备份/私有快照保存该摘要及复盘版本；旧档案仍可导入，带新增字段的新档案应使用本版本或更新版恢复。删除发生在本版本之前的事件若缺少摘要，旧请求回执仍会拒绝已不存在的事件，但使用新键重放旧外部标识未必可识别。恢复明确选定的删除前完整备份仍可按所有者原意恢复原记录；旧式选择性导出不是完整恢复，也不会保留删除摘要。
