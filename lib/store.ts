@@ -13,6 +13,7 @@ import {
 } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import type { Day } from "./model";
+import type { UploadReservation } from "./upload-reservations";
 import { replacePrivateFile, withLocalBookLock } from "./local-book.mjs";
 export const env = process.env,
   local =
@@ -52,6 +53,7 @@ const empty = () => ({
 });
 export type Book = ReturnType<typeof empty> & {
   pairing_budget?: { until: number; count: number };
+  upload_reservations?: UploadReservation[];
 };
 let sql: ReturnType<typeof postgres> | undefined;
 function hostedSql() {
@@ -574,8 +576,14 @@ export async function remove(id: string) {
     new DeleteObjectCommand({ Bucket: bucket, Key: owner + "/" + id }),
   );
 }
-export function uploadURL(id: string, mime: string, size: number) {
-  return getSignedUrl(
+export async function uploadURL(
+  id: string,
+  mime: string,
+  size: number,
+  issuedAt = Date.now(),
+) {
+  const signingDate = new Date(issuedAt);
+  const value = await getSignedUrl(
     client(),
     new PutObjectCommand({
       Bucket: bucket,
@@ -583,8 +591,29 @@ export function uploadURL(id: string, mime: string, size: number) {
       ContentType: mime,
       ContentLength: size,
     }),
-    { expiresIn: 300, signableHeaders: new Set(["content-type"]) },
+    {
+      expiresIn: 300,
+      signingDate,
+      signableHeaders: new Set(["content-type", "content-length"]),
+    },
   );
+  // Refuse to expose a capability if the SDK no longer signs the declared
+  // byte length/type or uses a different expiration. Pinning signingDate to
+  // the ledger timestamp ensures reservations cannot expire before the URL.
+  const params = new URL(value).searchParams;
+  const headers = params.get("X-Amz-SignedHeaders")?.split(";") || [];
+  const date = signingDate
+    .toISOString()
+    .replace(/[-:]/g, "")
+    .replace(/\.\d{3}Z$/, "Z");
+  if (
+    !headers.includes("content-length") ||
+    !headers.includes("content-type") ||
+    params.get("X-Amz-Expires") !== "300" ||
+    params.get("X-Amz-Date") !== date
+  )
+    fail(503, "upload_signature");
+  return value;
 }
 export function accessURL(id: string, download: boolean) {
   return getSignedUrl(
