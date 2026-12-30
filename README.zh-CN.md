@@ -98,7 +98,7 @@ npm run quickstart
 - Supabase：所有者登录和 PostgreSQL。
 - 私有 Cloudflare R2：保存图片等媒体。
 
-参考[自托管指南](docs/self-hosting.md)、[环境变量示例](.env.example)和[数据库迁移](supabase/migrations)。目前线上部署仍需自己注册并配置这些服务，尚不是一键部署模板，云服务也可能产生费用。不要把本地回环服务直接暴露到公网。
+参考[5 步云端部署指南](docs/cloud-setup.zh-CN.md)，包含 Vercel 应用部署入口及可选本机配置检查。仍需本人开通云服务、创建所有者、初始化数据库及配置私有存储；云服务可能产生费用。进阶操作参见[自托管指南](docs/self-hosting.md)。不要把本地回环服务直接暴露到公网。
 
 ## 连接智能体
 

@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { startFixtureServer, fixturePort } from "./local-server-fixture.mjs";
+import { createServer } from "node:http";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { createWriteStream } from "node:fs";
 import { request as httpRequest } from "node:http";
@@ -43,29 +44,15 @@ async function fixture(t, options = {}) {
     home = join(aliasParent, "data");
     await symlink(dir, home, "dir");
   }
-  const port = String(39000 + Math.floor(Math.random() * 10000));
-  const origin = "http://127.0.0.1:" + port;
-  const base = origin + "/api/v1/";
-  const child = spawn(process.execPath, ["scripts/local.mjs"], {
-    env: { ...process.env, DAYFOLIO_HOME: home, PORT: port },
-    stdio: "inherit",
-  });
+  let server;
   t.after(async () => {
-    child.kill("SIGTERM");
-    await wait(300);
+    await server?.close();
     if (aliasParent) await rm(aliasParent, { recursive: true, force: true });
     await rm(dir, { recursive: true, force: true });
   });
-  let ready = false;
-  for (let i = 0; i < 120; i++) {
-    if (child.exitCode !== null) throw Error("start failed");
-    ready = await fetch(base + "health")
-      .then((r) => r.ok)
-      .catch(() => false);
-    if (ready) break;
-    await wait(100);
-  }
-  assert(ready);
+  server = await startFixtureServer({ home });
+  const { origin } = server,
+    base = origin + "/api/v1/";
   const password = randomUUID();
   const setup = await fetch(base + "setup", {
     method: "POST",
@@ -75,6 +62,11 @@ async function fixture(t, options = {}) {
   assert.equal(setup.status, 200);
   const cookie = setup.headers.get("set-cookie").split(";")[0];
   const book = JSON.parse(await readFile(join(dir, "book.json")));
+  assert(
+    book.sessions.some(
+      (s) => s.id === hash(cookie.slice(cookie.indexOf("=") + 1)),
+    ),
+  );
   const stage = join(dir, ".backup-download");
   const body = { password, confirm: true };
   const prepare = (headers = {}, input = body, signal) =>
@@ -101,7 +93,8 @@ async function fixture(t, options = {}) {
     });
   };
   const noStage = async () => {
-    for (let i = 0; i < 100; i++) {
+    const deadline = Date.now() + 20000;
+    while (Date.now() < deadline) {
       const items = await readdir(stage).catch((e) =>
         e.code === "ENOENT" ? [] : Promise.reject(e),
       );
@@ -399,21 +392,31 @@ test("large local browser backup streams >135 MiB, detects partial transfer, and
   await f.seed();
   const before = await readFile(join(f.dir, "book.json"));
   const cancelPrepare = new AbortController();
-  const interrupted = assert.rejects(
-    f.prepare({}, undefined, cancelPrepare.signal),
-  );
-  let started = false;
-  for (let i = 0; i < 200; i++) {
-    if ((await readdir(f.stage).catch(() => [])).length) {
-      started = true;
-      break;
+  // Observe the expected rejection immediately, even if a readiness assertion
+  // fails. Always abort the actual request and await cleanup in that case.
+  const interrupted = assert
+    .rejects(f.prepare({}, undefined, cancelPrepare.signal))
+    .then(
+      () => ({ ok: true }),
+      (error) => ({ ok: false, error }),
+    );
+  try {
+    let started = false;
+    const stageDeadline = Date.now() + 20000;
+    while (Date.now() < stageDeadline) {
+      if ((await readdir(f.stage).catch(() => [])).length) {
+        started = true;
+        break;
+      }
+      await wait(10);
     }
-    await wait(10);
+    assert(started, "preparation must have opened a real staging file");
+  } finally {
+    cancelPrepare.abort();
+    const outcome = await interrupted;
+    await f.noStage();
+    if (!outcome.ok) throw outcome.error;
   }
-  assert(started, "preparation must have opened a real staging file");
-  cancelPrepare.abort();
-  await interrupted;
-  await f.noStage();
   const stage = await f.prepared();
   assert(stage.bytes > total);
   const aborter = new AbortController();
@@ -528,35 +531,9 @@ test("large local browser backup streams >135 MiB, detects partial transfer, and
 });
 
 test("native browser backup routes stay unavailable in nonlocal production mode", async (t) => {
-  const port = String(39000 + Math.floor(Math.random() * 10000));
-  const origin = "http://127.0.0.1:" + port;
-  const child = spawn(
-    process.execPath,
-    ["node_modules/next/dist/bin/next", "start", "-H", "127.0.0.1", "-p", port],
-    {
-      env: {
-        ...process.env,
-        DAYFOLIO_LOCAL: "0",
-        DAYFOLIO_HOME: "",
-        DATABASE_URL: "",
-        APP_ORIGIN: origin,
-        NODE_ENV: "production",
-        NEXT_TELEMETRY_DISABLED: "1",
-      },
-      stdio: "inherit",
-    },
-  );
-  t.after(() => child.kill("SIGTERM"));
-  let ready = false;
-  for (let i = 0; i < 100; i++) {
-    if (child.exitCode !== null) throw Error("start failed");
-    ready = await fetch(origin + "/api/v1/health")
-      .then((r) => r.ok)
-      .catch(() => false);
-    if (ready) break;
-    await wait(100);
-  }
-  assert(ready);
+  const server = await startFixtureServer({ local: false });
+  const { origin } = server;
+  t.after(server.close);
   assert.equal(
     (
       await fetch(origin + "/api/v1/backup/download-prepare", {
@@ -605,3 +582,46 @@ test(
     });
   },
 );
+
+test("synthetic server retries actual occupied bind without contacting the unrelated listener", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "df-fixture-port-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  let unrelatedRequests = 0;
+  const occupied = createServer((_req, res) => {
+    unrelatedRequests++;
+    res.end("unrelated");
+  });
+  await new Promise((resolve, reject) => {
+    occupied.once("error", reject);
+    occupied.listen(0, "127.0.0.1", resolve);
+  });
+  t.after(() => new Promise((resolve) => occupied.close(resolve)));
+  const port = occupied.address().port;
+  const attempts = [];
+  const server = await startFixtureServer({
+    home: dir,
+    portForAttempt: async (n) => {
+      attempts.push(n);
+      return n === 0 ? port : fixturePort();
+    },
+  });
+  t.after(server.close);
+  assert(attempts.length >= 2);
+  assert.notEqual(Number(server.port), port);
+  assert.equal(unrelatedRequests, 0);
+  const password = randomUUID();
+  const setup = await fetch(server.origin + "/api/v1/setup", {
+    method: "POST",
+    headers: { origin: server.origin, "content-type": "application/json" },
+    body: JSON.stringify({ password }),
+  });
+  assert.equal(setup.status, 200);
+  const cookie = setup.headers.get("set-cookie").split(";")[0];
+  const book = JSON.parse(await readFile(join(dir, "book.json")));
+  assert(
+    book.sessions.some(
+      (s) => s.id === hash(cookie.slice(cookie.indexOf("=") + 1)),
+    ),
+  );
+  assert.equal(unrelatedRequests, 0);
+});
