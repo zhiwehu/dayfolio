@@ -55,14 +55,14 @@ import {
 } from "../lib/model";
 import Landscape from "./landscape";
 import PageLoad from "./pageload";
+import Recovery from "./recovery";
 const Trends = dynamic(() => import("./trends"), {
+  ssr: false,
   loading: () => <PageLoad label="打开趋势" />,
 });
 const Settings = dynamic(() => import("./settings"), {
+  ssr: false,
   loading: () => <PageLoad label="打开设置" />,
-});
-const Recovery = dynamic(() => import("./recovery"), {
-  loading: () => <PageLoad label="打开账号设置" />,
 });
 export async function api(
   url: string,
