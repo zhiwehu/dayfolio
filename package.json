@@ -1,5 +1,7 @@
 {
   "name": "dayfolio",
+  "version": "1.0.0",
+  "dayfolioBuild": 2,
   "private": true,
   "scripts": {
     "dev": "node scripts/local.mjs --dev",
@@ -11,7 +13,10 @@
     "lint": "prettier --check app lib scripts tests next.config.mjs public/sw.js",
     "demo": "node scripts/local.mjs --demo",
     "quickstart": "npm ci && npm run build && npm run local",
-    "initial-password": "node scripts/initial-password.mjs"
+    "initial-password": "node scripts/initial-password.mjs",
+    "release:plan": "node scripts/release-version.mjs plan",
+    "release:prepare": "node scripts/release-version.mjs prepare",
+    "release:check": "node scripts/release-version.mjs check"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "3.1197.0",
