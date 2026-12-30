@@ -16,7 +16,8 @@
     "initial-password": "node scripts/initial-password.mjs",
     "release:plan": "node scripts/release-version.mjs plan",
     "release:prepare": "node scripts/release-version.mjs prepare",
-    "release:check": "node scripts/release-version.mjs check"
+    "release:check": "node scripts/release-version.mjs check",
+    "cloud:check": "node scripts/check-hosted-config.mjs"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "3.1197.0",
