@@ -2537,6 +2537,13 @@ dialog {
 .connection .grant-card .grant-reconnect {
   margin: 0;
 }
+.connection .grant-card .grant-reconnect-button {
+  margin-top: 6px;
+  width: 100%;
+  min-height: 36px;
+  color: var(--green);
+  font-size: 13px;
+}
 .connection .grant-card .copy-action button {
   min-height: 42px;
   color: var(--green);

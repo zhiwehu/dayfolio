@@ -30,7 +30,7 @@ Dayfolio 用于个人记录和习惯管理，不提供医疗诊断。目前界�
 
 | 版本 | 适合谁 | 要求 |
 | --- | --- | --- |
-| **macOS 客户端** | 不想安装 Docker、Node.js 的个人用户 | Apple Silicon，macOS 13+；[1.0.0 预览版](https://github.com/zhiwehu/dayfolio/releases/tag/v1.0.0) |
+| **macOS 客户端** | 不想安装 Docker、Node.js 的个人用户 | Apple Silicon，macOS 13+；[1.0.0 公证版 build 2](https://github.com/zhiwehu/dayfolio/releases/download/v1.0.0/Dayfolio-1.0.0-macos-arm64-build2-notarized.zip) |
 | **Docker 版** | 希望在电脑用浏览器访问本地手账的用户 | Docker Desktop 或 Docker Engine + Compose |
 | **HTTPS 线上版** | 需要手机远程访问、电脑休眠时仍能由远程助手记录的用户 | 自有 Vercel、Supabase 和私有 Cloudflare R2 |
 
@@ -38,10 +38,11 @@ Dayfolio 用于个人记录和习惯管理，不提供医疗诊断。目前界�
 
 ### 1. macOS 客户端
 
-1. 打开 [GitHub Releases](https://github.com/zhiwehu/dayfolio/releases/tag/v1.0.0)。
-2. 选择 macOS ARM64 下载。标有 **preview** 的文件仅供测试，未完成公证；有公证版时请优先下载公证版，不要绕过系统安全提示。
-3. 解压并打开 Dayfolio。程序会自动选择本机回环端口并打开浏览器中的手账。
-4. 首次使用时在网页设置自己的密码，再连接智能体。可从菜单栏、Dock 右键菜单或在 Dayfolio 应用中按 ⌘Q 正常退出。
+1. 从 GitHub Releases [直接下载 Dayfolio 1.0.0 Apple Silicon 公证版 build 2](https://github.com/zhiwehu/dayfolio/releases/download/v1.0.0/Dayfolio-1.0.0-macos-arm64-build2-notarized.zip)。
+2. 解压已完成 Apple 公证的安装包并打开 Dayfolio。程序会自动选择本机回环端口并打开浏览器中的手账。
+3. 首次使用时在网页设置自己的密码，再连接智能体。可从菜单栏、Dock 右键菜单或在 Dayfolio 应用中按 ⌘Q 正常退出。
+
+此 1.0.0 安装包对应 PR #12 截止的源码，不包含主分支后续更新。请勿绕过 macOS 安全提示。
 
 客户端拥有独立的 Application Support 数据目录，不与 Docker 或 Node.js 版自动共享。已有手账可以通过完整备份迁移到新空手账。Windows 和 Intel Mac 客户端尚未发布。
 
@@ -103,7 +104,7 @@ npm run quickstart
 2. 点击「连接新助手」，输入名字，复制连接文字发送给常用助手。
 3. 按提示确认授权：
    - **本地版**：助手需要已授权的本机执行能力，发起配对后，你核对八位编号并在手账页面允许连接。助手再次执行同样的连接指令即可完成或检查。
-   - **线上版**：助手自行安全生成并保存凭据，发起 5 分钟请求；本人在手账核对名称和 8 位编号并允许连接，不需要 Mac 或复制密钥。仅不支持自动配对、但有安全输入框的助手，可选择手动兼容方式。环境重置后可能需要重新授权。
+   - **线上版**：助手自行安全生成并保存凭据，发起 5 分钟请求；本人在手账核对名称和 8 位编号并允许连接，不需要 Mac 或复制密钥。仅不支持自动配对、但有安全输入框的助手，可选择手动兼容方式。环境重置后可能需要重新授权：在原线上记录助手卡片选择「重新连接」，核对新旧编号并允许替换；批准前旧授权不变，新授权不继承旧记录权限。
 4. 助手确认连接正常后，自行决定是否开启本对话自动记录。
 
 后续检查或更新规则，只需从对应助手卡片复制同一段连接文字，不必反复授权。断开连接不会删除已有日记。
@@ -112,7 +113,7 @@ npm run quickstart
 
 | 实际验证过的连接方式 | 状态 |
 | --- | --- |
-| Dot（ChatGPT 个人助手）→ HTTPS 线上版 | 早期手动凭据流程已验证；自动配对及跨执行环境保留凭据仍需安全存储支持，尚未验证 |
+| Dot（ChatGPT 个人助手）→ HTTPS 线上版 | 手动凭据及线上会话配对已验证；跨执行环境保留凭据仍需安全存储支持，尚未验证 |
 | Muse → HTTPS 线上版 | 项目作者实测通过 |
 | Grok Bot → 授权 Mac 桥接、本地 Docker | 手动本机凭据方式实测通过 |
 | 附带连接工具的本地快速配对 | CI 和 Mac 已验证 |
