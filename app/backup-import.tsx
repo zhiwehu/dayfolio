@@ -28,6 +28,7 @@ type Preview = Counts & {
   already_restored?: boolean;
   restored_at?: number;
   restore_pending?: boolean;
+  stage_id?: string;
   cancel_after?: number;
 };
 type Selection = {
@@ -42,6 +43,7 @@ type Action =
   | { kind: "download"; recovery: Recovery }
   | { kind: "cancel-hosted"; file: File };
 const limit = 128 * 1024 * 1024;
+const largeLocalLimit = 2 * 1024 ** 3 - 1;
 const hostedLimit = 3 * 1024 * 1024;
 function newRestoreTicket() {
   return btoa(
@@ -78,6 +80,14 @@ function recoveryDate(r: Recovery) {
 }
 function friendlyError(status: number, code: string) {
   if (status === 401) return "密码不正确或登录已过期，请重新确认。";
+  if (code === "large_restore_not_empty")
+    return "大容量备份只能恢复到全新的空手账。当前手账未变更；请使用空白实例。";
+  if (code === "large_restore_ticket")
+    return "大容量备份校验已过期，请重新选择 ZIP。";
+  if (code === "restore_busy")
+    return "上一次大容量备份校验正在进行或清理，请稍后重选。";
+  if (code === "restore_size")
+    return "本地大容量 ZIP 必须小于 2 GiB；请使用目录快照工具。";
   if (code === "restore_not_empty" || code === "restore_stale")
     return "当前手账已有变化，请重新核对备份再确认。";
   if (code === "restore_media_conflict")
@@ -109,18 +119,29 @@ async function request(
   body: BodyInit,
   headers: Record<string, string>,
   signal?: AbortSignal,
+  largeLocal = false,
 ) {
-  const response = await fetch("/api/v1/backup/" + path, {
-    method: "POST",
-    credentials: "same-origin",
-    cache: "no-store",
-    headers,
-    body,
-    signal,
-  });
+  const response = await fetch(
+    (largeLocal ? "/api/local-large-restore/" : "/api/v1/backup/") + path,
+    {
+      method: "POST",
+      credentials: "same-origin",
+      cache: "no-store",
+      headers,
+      body,
+      signal,
+    },
+  );
   const data = await response.json();
-  if (!response.ok)
-    throw new RequestError(response.status, data.error?.code || "");
+  if (!response.ok) {
+    const code = data.error?.code || "";
+    throw new RequestError(
+      response.status,
+      largeLocal && ["restore_not_empty", "restore_ticket"].includes(code)
+        ? "large_" + code
+        : code,
+    );
+  }
   return data;
 }
 const jsonHeaders = { "Content-Type": "application/json" };
@@ -142,6 +163,7 @@ export default function BackupImport({
   const input = useRef<HTMLInputElement>(null),
     dialog = useRef<HTMLDialogElement>(null),
     check = useRef<AbortController | undefined>(undefined),
+    staged = useRef<string | undefined>(undefined),
     listing = useRef<AbortController | undefined>(undefined),
     operating = useRef(false),
     mounted = useRef(true);
@@ -152,6 +174,7 @@ export default function BackupImport({
       mounted.current = false;
       check.current?.abort();
       listing.current?.abort();
+      void cancelStage();
     };
   }, []);
   useEffect(() => {
@@ -182,9 +205,22 @@ export default function BackupImport({
         setRecoveryError(true);
     }
   }
+  async function cancelStage() {
+    const id = staged.current;
+    staged.current = undefined;
+    if (id)
+      await request(
+        "cancel",
+        JSON.stringify({ stage_id: id }),
+        jsonHeaders,
+        undefined,
+        true,
+      ).catch(() => {});
+  }
   function clearSelection() {
     check.current?.abort();
     check.current = undefined;
+    void cancelStage();
     if (input.current) input.current.value = "";
     setSelection(undefined);
     setMessage("");
@@ -197,18 +233,44 @@ export default function BackupImport({
     setMessage("");
     setSelection({ file, phase: "checking" });
     try {
-      if (file.size > (local ? limit : hostedLimit))
-        throw new RequestError(413, local ? "size" : "hosted_restore_size");
+      await cancelStage();
+      if (controller.signal.aborted) return;
+      if (file.size > (local ? largeLocalLimit : hostedLimit))
+        throw new RequestError(
+          413,
+          local ? "restore_size" : "hosted_restore_size",
+        );
       if (!file.size) throw new RequestError(422, "restore_integrity");
+      const large = local && file.size > limit;
       const preview = await request(
-        "import-preview",
+        large ? "preview" : "import-preview",
         file,
         zipHeaders,
         controller.signal,
+        large,
       );
       // A slow earlier response must never select the wrong archive or enable
       // its confirmation after replacement/cancellation.
-      if (check.current !== controller || controller.signal.aborted) return;
+      if (check.current !== controller || controller.signal.aborted) {
+        if (large && preview.stage_id)
+          void request(
+            "cancel",
+            JSON.stringify({ stage_id: preview.stage_id }),
+            jsonHeaders,
+            undefined,
+            true,
+          ).catch(() => {});
+        return;
+      }
+      if (large) {
+        if (
+          !preview.can_restore ||
+          !/^[a-f0-9]{64}$/.test(preview.stage_id || "") ||
+          preview.bytes !== file.size
+        )
+          throw Error("large preview unconfirmed");
+        staged.current = preview.stage_id;
+      }
       setSelection({ file, phase: "ready", preview });
     } catch (e) {
       if (check.current !== controller || controller.signal.aborted) return;
@@ -294,6 +356,34 @@ export default function BackupImport({
         overwrite = local && !preview.can_restore;
       if (!local && !preview.can_restore)
         throw new RequestError(409, "restore_not_empty");
+      if (preview.stage_id) {
+        if (!local || !preview.can_restore)
+          throw new RequestError(409, "large_restore_not_empty");
+        restoreStarted = true;
+        const receipt = await request(
+          "restore",
+          JSON.stringify({
+            stage_id: preview.stage_id,
+            sha256: preview.sha256,
+            destination: preview.destination,
+            password,
+            confirm: true,
+          }),
+          jsonHeaders,
+          undefined,
+          true,
+        );
+        password = "";
+        if (receipt.ok !== true || receipt.sha256 !== preview.sha256)
+          throw Error("large restore receipt unconfirmed");
+        staged.current = undefined;
+        if (!mounted.current) return;
+        clearSelection();
+        setAction(undefined);
+        setMessage("恢复成功！请核对恢复后的手账，并保留原始 ZIP。");
+        await refresh().catch(() => undefined);
+        return;
+      }
       const authorization = await request(
         "import-authorize",
         JSON.stringify({
@@ -344,8 +434,15 @@ export default function BackupImport({
       if (
         current.kind === "import" &&
         e instanceof RequestError &&
-        ["restore_stale", "restore_not_empty"].includes(e.code)
+        ([
+          "restore_stale",
+          "restore_not_empty",
+          "large_restore_not_empty",
+          "large_restore_ticket",
+        ].includes(e.code) ||
+          (current.preview.stage_id && e.status !== 401 && e.status < 500))
       ) {
+        if (current.preview.stage_id) void cancelStage();
         setAction(undefined);
         setMessage(e.message);
         setSelection({ file: current.file, phase: "error", error: e.message });
@@ -360,7 +457,7 @@ export default function BackupImport({
         setAction(undefined);
         setMessage(
           local
-            ? "未能确认结果，请先刷新手账核对，不要直接重复替换。"
+            ? "未能确认结果，请先刷新手账核对，不要直接重复恢复或替换。"
             : "未能确认结果。请重新选择同一 ZIP 核对恢复回执；不要更换备份或重复新建记录。",
         );
         void listRecoveries();
@@ -378,7 +475,10 @@ export default function BackupImport({
 
   const preview = selection?.phase === "ready" ? selection.preview : undefined;
   const replacing =
-    local && action?.kind === "import" && !action.preview.can_restore;
+    local &&
+    action?.kind === "import" &&
+    !action.preview.stage_id &&
+    !action.preview.can_restore;
   const title =
     action?.kind === "download"
       ? "下载旧手账"
@@ -401,7 +501,7 @@ export default function BackupImport({
         <div className="backup-import-body">
           <small>
             {local
-              ? "选择完整 ZIP 备份，自动校验后就可以恢复。"
+              ? "选择完整 ZIP，校验后确认恢复。大容量 ZIP（小于 2 GiB）只支持全新的空手账；128 MiB 以内仍支持替换。"
               : "线上只可恢复到完全空白的手账。不支持覆盖；完整 ZIP 不超过 3 MiB（最多 64 个附件文件，含缩略图）。更大备份请使用本地客户端或 Docker。"}
           </small>
           <input
@@ -460,7 +560,11 @@ export default function BackupImport({
             </div>
           )}
           {selection?.phase === "checking" && (
-            <small role="status">正在检查备份内容…</small>
+            <small role="status">
+              {local && selection.file.size > limit
+                ? "正在将备份暂存本机并逐个核对附件，可能需要几分钟…"
+                : "正在检查备份内容…"}
+            </small>
           )}
           {selection?.phase === "error" && (
             <small role="alert" className="backup-error">
@@ -475,6 +579,11 @@ export default function BackupImport({
                 </strong>
                 <div>{dates(preview)}</div>
                 <small>{counts(preview)}</small>
+                {preview.stage_id && (
+                  <small>
+                    大容量备份仅可恢复到空手账，校验结果五分钟内有效。
+                  </small>
+                )}
                 {preview.already_restored && (
                   <small>此备份已恢复过，不会重复导入。</small>
                 )}
@@ -492,7 +601,7 @@ export default function BackupImport({
                   </small>
                 )}
               </section>
-              {(local ||
+              {((local && !preview.stage_id) ||
                 (preview.can_restore && !preview.already_restored)) && (
                 <button
                   type="button"
