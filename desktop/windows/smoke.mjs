@@ -95,6 +95,19 @@ assert.deepEqual(
   "Smoke copy differs from release candidate",
 );
 console.log("Verified complete smoke package copy:", artifactFingerprint);
+stage("native release menu action, no browser or journal startup");
+const releases = spawnSync(
+  join(root, "Dayfolio.exe"),
+  ["--check-release-menu"],
+  {
+    windowsHide: true,
+    timeout: 15000,
+  },
+);
+assert(!releases.error, "Native release menu smoke did not start");
+assert.equal(releases.status, 0, "Native release menu smoke failed");
+assert(!existsSync(home), "Release menu check must not initialize a journal");
+
 let child,
   browser,
   origin,
