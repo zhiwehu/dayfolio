@@ -1132,10 +1132,6 @@ dialog {
 .target-actions button {
   padding: 0 22px;
 }
-.signout {
-  margin: 30px auto;
-  color: var(--red);
-}
 .routine summary {
   color: var(--green);
   font-weight: 600;
@@ -3167,9 +3163,32 @@ dialog.backup-confirm {
   outline: 2px solid var(--green);
   outline-offset: 3px;
 }
-.settings-page .signout {
-  margin: 8px 0 0;
-  justify-self: start;
+.settings-menu .signout {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 48px;
+  margin: 16px 0 0;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: 16px 14px 18px 15px;
+  background: var(--paper);
+  color: var(--ink);
+  font-weight: 600;
+}
+.settings-menu .signout:hover {
+  background: var(--wash);
+  border-color: var(--green);
+}
+.settings-menu .signout:focus-visible {
+  outline: 2px solid var(--green);
+  outline-offset: 3px;
+}
+.settings-menu .signout svg {
+  width: 20px;
+  height: 20px;
 }
 @media (min-width: 880px) {
   .settings-layout {
