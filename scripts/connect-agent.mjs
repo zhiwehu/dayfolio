@@ -14,6 +14,12 @@ import { homedir } from "node:os";
 import { join, resolve, relative, isAbsolute, sep } from "node:path";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import {
+  agentRequest,
+  RequestUnconfirmed,
+  unconfirmedResult,
+  terminalGrant,
+} from "./agent-request.mjs";
 let [command, name, method, path, idempotency] = process.argv.slice(2);
 const base = new URL(
   process.env.DAYFOLIO_URL ||
@@ -127,10 +133,9 @@ async function call(
   const target = new URL(base + "/api/v1/" + route);
   if (target.origin !== base || !target.pathname.startsWith("/api/v1/"))
     throw Error("Invalid local API path");
-  const response = await fetch(target, {
+  let response, result;
+  ({ response, result } = await agentRequest(target, {
     method: verb,
-    redirect: "error",
-    signal: AbortSignal.timeout(30000),
     headers: {
       Origin: base,
       "Content-Type": "application/json",
@@ -138,23 +143,20 @@ async function call(
       ...(key ? { "Idempotency-Key": key } : {}),
     },
     body: data === undefined ? undefined : JSON.stringify(data),
-  });
-  const result = await response.json().catch(() => ({}));
+    eventKey: auth ? key : undefined,
+    eventCount: Array.isArray(data) ? data.length : 1,
+    eventBatch: Array.isArray(data),
+  }));
   if (!response.ok) {
-    if (auth && response.status === 401) {
-      state.stopped = true;
-      await save();
-    }
-    if (auth && response.status === 410) {
+    const terminal = auth && terminalGrant(response.status, result.error?.code);
+    if (terminal) {
       state.stopped = true;
       await save();
     }
     output({
       status: response.status,
       code: result.error?.code || "request_failed",
-      ...(response.status === 401 || response.status === 410
-        ? { stop_sync: true }
-        : {}),
+      ...(terminal ? { stop_sync: true } : {}),
     });
     process.exit(1);
   }
@@ -330,15 +332,20 @@ try {
     }
   }
 } catch (e) {
-  // Do not emit arbitrary exceptions, request headers, response bodies or credentials.
-  console.error(
-    e.message.startsWith("fetch failed")
-      ? "无法连接本机 Dayfolio；确保持有已授权的本机执行能力且服务正在运行。"
-      : /^Existing connection:|^No active connection\.|^Pairing expired\.|^Complete the owner|^Invalid or owner-only|^Invalid upload|^Use start/.test(
-            e.message,
-          )
-        ? e.message
-        : "Dayfolio 本地连接失败，请检查服务、权限与本机专用配置。",
-  );
-  process.exitCode = 1;
+  if (e instanceof RequestUnconfirmed) {
+    output(unconfirmedResult(e.replaySafe));
+    process.exitCode = 1;
+  } else {
+    // Do not emit arbitrary exceptions, request headers, response bodies or credentials.
+    console.error(
+      e.message.startsWith("fetch failed")
+        ? "无法连接本机 Dayfolio；确保持有已授权的本机执行能力且服务正在运行。"
+        : /^Existing connection:|^No active connection\.|^Pairing expired\.|^Complete the owner|^Invalid or owner-only|^Invalid upload|^Use start/.test(
+              e.message,
+            )
+          ? e.message
+          : "Dayfolio 本地连接失败，请检查服务、权限与本机专用配置。",
+    );
+    process.exitCode = 1;
+  }
 }

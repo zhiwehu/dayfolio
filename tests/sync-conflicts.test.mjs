@@ -1,8 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { createServer } from "node:http";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { createHash, randomUUID } from "node:crypto";
-import { mkdtemp, rm, readFile, writeFile } from "node:fs/promises";
+import { mkdtemp, rm, readFile, writeFile, mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
@@ -117,7 +120,7 @@ require("node:module").syncBuiltinESMExports();
     req("events", data, { ...headers, "Idempotency-Key": key }, "POST", status);
   const book = async () =>
     JSON.parse(await readFile(join(dir, "book.json"), "utf8"));
-  return { req, grant, write, book, owner, password, failFile };
+  return { req, grant, write, book, owner, password, failFile, origin };
 }
 
 test("multi-agent event receipts follow live versions; failed batches and deletes cannot resurrect data", async (t) => {
@@ -411,4 +414,274 @@ test("same-day review CAS protects distinct reviews and full restore preserves v
     (await dest.book()).audit.find((x) => x.id === row.event_id).event_key,
     full.book.audit.find((x) => x.id === row.event_id).event_key,
   );
+});
+
+test("actual local CLI and MCP recover a lost committed event receipt without replaying unsafe mutations or switching grants", async (t) => {
+  const j = await journal(t);
+  const a = await j.grant("Synthetic CLI");
+  const b = await j.grant("Synthetic MCP");
+  const denied = await j.req("tokens", {
+    name: "Synthetic read only",
+    days: 1,
+    scopes: ["journal:read-summary"],
+  });
+  const calls = [];
+  let fault = null;
+  const expiringMedia = randomUUID();
+  let expiryFixture = false;
+  const proxy = createServer(async (req, res) => {
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const body = Buffer.concat(chunks);
+    calls.push({
+      method: req.method,
+      path: req.url,
+      key: req.headers["idempotency-key"],
+      hash: hash(body),
+      actor: hash(req.headers.authorization || ""),
+    });
+    const route = req.url;
+    // Only synthetic media transport is intercepted; the authorized
+    // connection read after a 410 is sent to the real local backend.
+    if (expiryFixture && route === "/api/v1/media/init") {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(
+        JSON.stringify({
+          media_id: expiringMedia,
+          upload_id: "synthetic",
+          put_url: origin + "/fixture-upload",
+        }),
+      );
+      return;
+    }
+    if (expiryFixture && route === "/fixture-upload" && req.method === "PUT") {
+      res.writeHead(200);
+      res.end();
+      return;
+    }
+    if (
+      expiryFixture &&
+      route === "/api/v1/media/" + expiringMedia + "/complete"
+    ) {
+      res.writeHead(410, { "content-type": "application/json" });
+      res.end('{"error":{"code":"expired"}}');
+      return;
+    }
+    if (fault?.route === route && fault.mode === "5xx") {
+      res.writeHead(503, { "content-type": "application/json" });
+      res.end('{"error":{"code":"unavailable"}}');
+      return;
+    }
+    const response = await fetch(j.origin + route, {
+      method: req.method,
+      headers: {
+        origin: j.origin,
+        "content-type": "application/json",
+        authorization: req.headers.authorization || "",
+        ...(req.headers["idempotency-key"]
+          ? { "idempotency-key": req.headers["idempotency-key"] }
+          : {}),
+      },
+      body: body.length ? body : undefined,
+    });
+    const bytes = Buffer.from(await response.arrayBuffer());
+    if (fault?.route === route && fault.mode === "lost") {
+      fault = null;
+      req.socket.destroy();
+      return;
+    }
+    if (fault?.route === route && fault.mode === "malformed") {
+      fault = null;
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end('{"results":[]}');
+      return;
+    }
+    res.writeHead(response.status, { "content-type": "application/json" });
+    res.end(bytes);
+  });
+  await new Promise((resolve) => proxy.listen(0, "127.0.0.1", resolve));
+  t.after(() => proxy.close());
+  const origin = "http://127.0.0.1:" + proxy.address().port;
+  const home = await mkdtemp(join(tmpdir(), "df-sync-cli-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const links = join(home, "agent-links");
+  await mkdir(links, { mode: 0o700 });
+  const cliName = "Synthetic CLI";
+  const profile = join(links, hash(origin + "\n" + cliName) + ".json");
+  await writeFile(
+    profile,
+    JSON.stringify({
+      token: a.headers.authorization.slice(7),
+      name: cliName,
+      active: true,
+    }),
+    { mode: 0o600 },
+  );
+  const cli = async (method, path, body, key) => {
+    const args = [
+      "scripts/connect-agent.mjs",
+      "api",
+      cliName,
+      method,
+      path,
+      ...(key ? [key] : []),
+    ];
+    const proc = spawn(process.execPath, args, {
+      env: { ...process.env, DAYFOLIO_HOME: home, DAYFOLIO_URL: origin },
+      stdio: ["pipe", "pipe", "pipe"],
+    });
+    let out = "";
+    proc.stdout.on("data", (c) => (out += c));
+    proc.stderr.resume();
+    proc.stdin.end(JSON.stringify(body || {}));
+    const code = await new Promise((resolve, reject) => {
+      proc.on("close", resolve);
+      proc.on("error", reject);
+    });
+    return { code, result: out ? JSON.parse(out) : null };
+  };
+  const clients = [];
+  const connect = async (token, source) => {
+    const client = new Client({ name: "recovery-test", version: "1" });
+    await client.connect(
+      new StdioClientTransport({
+        command: process.execPath,
+        args: ["scripts/agent.mjs"],
+        env: {
+          DAYFOLIO_URL: origin,
+          DAYFOLIO_TOKEN: token,
+          DAYFOLIO_SOURCE: source,
+          DAYFOLIO_INBOX: home,
+        },
+      }),
+    );
+    clients.push(client);
+    return client;
+  };
+  t.after(async () => {
+    for (const c of clients) await c.close();
+  });
+  const invoke = async (client, name, args) => {
+    const r = await client.callTool({ name, arguments: args });
+    return { error: !!r.isError, result: JSON.parse(r.content[0].text) };
+  };
+  const key = randomUUID(),
+    row = event("cli-lost-" + key);
+  fault = { route: "/api/v1/events", mode: "lost" };
+  let start = calls.length;
+  const receipt = await cli("POST", "events", row, key);
+  assert.equal(receipt.code, 0);
+  assert.equal(receipt.result.deduplicated, true);
+  assert.equal(calls.length - start, 2);
+  assert.deepEqual(calls[start], calls[start + 1]);
+  assert.equal((await j.book()).days[day].events.length, 1);
+  const mcp = await connect(b.headers.authorization.slice(7), "synthetic-mcp");
+  const input = {
+    message_id: randomUUID(),
+    journal_date: day,
+    events: [
+      {
+        kind: "water",
+        raw_text: "synthetic",
+        precision: "reported",
+        occurred_at: null,
+        payload: { volume_ml: 300 },
+      },
+    ],
+  };
+  fault = { route: "/api/v1/events", mode: "malformed" };
+  start = calls.length;
+  const recovered = await invoke(mcp, "record_message", input);
+  assert(!recovered.error);
+  assert.equal(recovered.result.results[0].deduplicated, true);
+  assert.deepEqual(calls[start], calls[start + 1]);
+  assert.equal((await j.book()).days[day].events.length, 2);
+
+  const exhausted = { ...input, message_id: randomUUID() };
+  fault = { route: "/api/v1/events", mode: "5xx" };
+  start = calls.length;
+  const pending = await invoke(mcp, "record_message", exhausted);
+  assert(pending.error);
+  assert.equal(pending.result.code, "receipt_unconfirmed");
+  assert.equal(pending.result.retry_same_request, true);
+  assert.equal(calls.length - start, 4);
+  for (const call of calls.slice(start)) assert.deepEqual(call, calls[start]);
+  assert.equal((await j.book()).days[day].events.length, 2);
+  fault = null;
+  assert(!(await invoke(mcp, "record_message", exhausted)).error);
+  assert.equal((await j.book()).days[day].events.length, 3);
+
+  fault = { route: "/api/v1/characters", mode: "5xx" };
+  start = calls.length;
+  const unsafe = await invoke(mcp, "propose_character", {
+    name: "Synthetic",
+    description: "Synthetic",
+  });
+  assert(unsafe.error);
+  assert.equal(unsafe.result.code, "receipt_unconfirmed");
+  assert.equal(unsafe.result.retry_same_request, false);
+  assert.equal(calls.length - start, 1);
+  fault = null;
+  expiryFixture = true;
+  await writeFile(join(home, "synthetic.png"), Buffer.from([1, 2, 3]));
+  const mediaPath = "media/" + expiringMedia + "/complete";
+  start = calls.length;
+  const cliExpired = await cli("POST", mediaPath, { upload_id: "synthetic" });
+  assert.equal(cliExpired.code, 1);
+  assert.equal(cliExpired.result.status, 410);
+  assert.equal(cliExpired.result.code, "expired");
+  assert.equal(cliExpired.result.stop_sync, undefined);
+  assert.equal(calls.length - start, 1);
+  const cliStill = await cli("GET", "connection");
+  assert.equal(cliStill.code, 0);
+  assert.equal(cliStill.result.grant_id, a.id);
+  start = calls.length;
+  const mcpExpired = await invoke(mcp, "attach_image", {
+    journal_date: day,
+    filename: "synthetic.png",
+    kind: "photo",
+    event_ids: [recovered.result.results[0].event_id],
+  });
+  assert(mcpExpired.error);
+  assert.equal(mcpExpired.result.status, 410);
+  assert.equal(mcpExpired.result.code, "expired");
+  assert.equal(mcpExpired.result.stop_sync, undefined);
+  assert.equal(
+    calls.slice(start).filter((c) => c.path === "/api/v1/" + mediaPath).length,
+    1,
+  );
+  const mcpStill = await invoke(mcp, "check_connection", {});
+  assert(!mcpStill.error);
+  assert.equal(mcpStill.result.grant_id, b.id);
+  expiryFixture = false;
+  const readonly = await connect(denied.token, "synthetic-read-only");
+  start = calls.length;
+  const refusal = await invoke(readonly, "record_message", input);
+  assert(refusal.error);
+  assert.equal(refusal.result.status, 403);
+  assert.equal(calls.length - start, 1);
+  // Explicitly revoke instead of replacing the original connection.
+  await j.req("tokens/" + b.id, {}, j.owner, "DELETE");
+  start = calls.length;
+  const revoked = await invoke(mcp, "record_message", input);
+  assert(revoked.error);
+  assert.equal(revoked.result.status, 401);
+  assert.equal(revoked.result.stop_sync, true);
+  assert.equal(calls.length - start, 1);
+  assert.equal(
+    (await invoke(mcp, "record_message", input)).result.code,
+    revoked.result.code,
+  );
+  assert.equal(calls.length - start, 1);
+  const independent = await j.grant("New grant");
+  const newMcp = await connect(
+    independent.headers.authorization.slice(7),
+    "synthetic-mcp",
+  );
+  start = calls.length;
+  const conflict = await invoke(newMcp, "record_message", input);
+  assert(conflict.error);
+  assert.equal(conflict.result.status, 409);
+  assert.equal(calls.length - start, 1);
+  assert.equal((await j.book()).days[day].events.length, 3);
 });
