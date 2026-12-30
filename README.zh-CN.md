@@ -30,7 +30,7 @@ Dayfolio 用于个人记录和习惯管理，不提供医疗诊断。目前界�
 
 | 版本 | 适合谁 | 要求 |
 | --- | --- | --- |
-| **macOS 客户端** | 不想安装 Docker、Node.js 的个人用户 | Apple Silicon，macOS 13+；[1.0.0 公证版 build 2](https://github.com/zhiwehu/dayfolio/releases/download/v1.0.0/Dayfolio-1.0.0-macos-arm64-build2-notarized.zip) |
+| **macOS 客户端** | 不想安装 Docker、Node.js 的个人用户 | Apple Silicon，macOS 13+；[1.0.1 公证版](https://github.com/zhiwehu/dayfolio/releases/download/v1.0.1/Dayfolio-1.0.1-macos-arm64-build3-notarized.zip) |
 | **Docker 版** | 希望在电脑用浏览器访问本地手账的用户 | Docker Desktop 或 Docker Engine + Compose |
 | **HTTPS 线上版** | 需要手机远程访问、电脑休眠时仍能由远程助手记录的用户 | 自有 Vercel、Supabase 和私有 Cloudflare R2 |
 
@@ -38,11 +38,11 @@ Dayfolio 用于个人记录和习惯管理，不提供医疗诊断。目前界�
 
 ### 1. macOS 客户端
 
-1. 从 GitHub Releases [直接下载 Dayfolio 1.0.0 Apple Silicon 公证版 build 2](https://github.com/zhiwehu/dayfolio/releases/download/v1.0.0/Dayfolio-1.0.0-macos-arm64-build2-notarized.zip)。
+1. 从 GitHub Releases [直接下载 Dayfolio 1.0.1 Apple Silicon 公证版](https://github.com/zhiwehu/dayfolio/releases/download/v1.0.1/Dayfolio-1.0.1-macos-arm64-build3-notarized.zip)。
 2. 解压已完成 Apple 公证的安装包并打开 Dayfolio。程序会自动选择本机回环端口并打开浏览器中的手账。
 3. 首次使用时在网页设置自己的密码，再连接智能体。可从菜单栏、Dock 右键菜单或在 Dayfolio 应用中按 ⌘Q 正常退出。
 
-此 1.0.0 安装包对应 PR #12 截止的源码，不包含主分支后续更新。请勿绕过 macOS 安全提示。
+升级前建议备份你的手账。历史版本可在 [GitHub Releases](https://github.com/zhiwehu/dayfolio/releases) 找到。请勿绕过 macOS 安全提示。
 
 客户端拥有独立的 Application Support 数据目录，不与 Docker 或 Node.js 版自动共享。已有手账可以通过完整备份迁移到新空手账。Windows 和 Intel Mac 客户端尚未发布。
 
