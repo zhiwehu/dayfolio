@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { spawn, execFileSync } from "node:child_process";
+import { createServer } from "node:https";
+import { request as httpRequest } from "node:http";
 import { randomBytes, randomUUID, createHash } from "node:crypto";
 import { mkdtemp, readFile, writeFile, rm } from "node:fs/promises";
 import { join } from "node:path";
@@ -10,7 +12,6 @@ import { chromium } from "playwright";
 
 const hash = (s) => createHash("sha256").update(s).digest("hex");
 const secret = () => randomBytes(32).toString("base64url");
-const origin = "https://dayfolio.example.test";
 const day = "2026-01-12";
 
 test("hosted pairing requires owner approval, preserves existing grants, limits durable writes and fails closed", async (t) => {
@@ -85,6 +86,63 @@ globalThis.fetch = async (url, opts) => {
   );
   const port = String(58000 + Math.floor(Math.random() * 5000)),
     base = "http://127.0.0.1:" + port;
+  // The browser sees the same, actual HTTPS origin as the route guards. Use a
+  // disposable certificate and loopback-only proxy rather than rewriting the
+  // browser's protected Origin/Fetch-Metadata headers in Playwright.
+  let proxy;
+  let origin = "https://dayfolio.example.test";
+  if (process.env.DAYFOLIO_TEST_SKIP_BROWSER !== "1") {
+    const key = join(dir, "test-tls.key"),
+      cert = join(dir, "test-tls.cert");
+    execFileSync(
+      "openssl",
+      [
+        "req",
+        "-x509",
+        "-newkey",
+        "rsa:2048",
+        "-nodes",
+        "-keyout",
+        key,
+        "-out",
+        cert,
+        "-days",
+        "1",
+        "-subj",
+        "/CN=127.0.0.1",
+        "-addext",
+        "subjectAltName=IP:127.0.0.1",
+      ],
+      { stdio: "ignore" },
+    );
+    proxy = createServer(
+      { key: await readFile(key), cert: await readFile(cert) },
+      (req, res) => {
+        const upstream = httpRequest(
+          base + req.url,
+          {
+            method: req.method,
+            headers: {
+              ...req.headers,
+              "x-forwarded-proto": "https",
+              "x-forwarded-host": req.headers.host,
+            },
+          },
+          (response) => {
+            res.writeHead(response.statusCode, response.headers);
+            response.pipe(res);
+          },
+        );
+        upstream.on("error", () => {
+          res.writeHead(502);
+          res.end();
+        });
+        req.pipe(upstream);
+      },
+    );
+    await new Promise((resolve) => proxy.listen(0, "127.0.0.1", resolve));
+    origin = "https://127.0.0.1:" + proxy.address().port;
+  }
   let child;
   const launch = async () => {
     child = spawn(
@@ -135,6 +193,10 @@ globalThis.fetch = async (url, opts) => {
   };
   t.after(async () => {
     await stop();
+    if (proxy) {
+      proxy.closeAllConnections();
+      await new Promise((resolve) => proxy.close(resolve));
+    }
     await rm(dir, { recursive: true, force: true });
   });
   await launch();
@@ -202,26 +264,46 @@ globalThis.fetch = async (url, opts) => {
   assert(!JSON.stringify(settings).includes(token));
   assert.equal((await req("settings", undefined, bearer(old))).status, 403);
 
-  // The browser signs in to the same synthetic owner ledger; in tests the
-  // transport is loopback, and the API's configured HTTPS origin is emulated.
+  // Use the synthetic authenticated owner session over the real loopback HTTPS
+  // origin. A local certificate is accepted only inside this test context.
   if (process.env.DAYFOLIO_TEST_SKIP_BROWSER !== "1") {
     const browser = await chromium.launch();
     try {
-      const page = await browser.newPage({ serviceWorkers: "block" });
-      await page
-        .context()
-        .addCookies([{ name: "df", value: session, url: base }]);
-      await page.route("**/api/v1/**", async (route) => {
-        await route.continue({
-          headers: { ...route.request().headers(), origin },
-        });
+      const page = await browser.newPage({
+        serviceWorkers: "block",
+        ignoreHTTPSErrors: true,
       });
-      await page.goto(base + "/settings#connection");
+      const browserContext = page.context();
+      await browserContext.addCookies([
+        {
+          name: "df",
+          value: session,
+          url: origin,
+          secure: true,
+          sameSite: "Strict",
+        },
+      ]);
+      await page.goto(origin + "/settings#connection");
       await page
         .getByText("Hosted agent · " + pending.id.slice(0, 8))
         .waitFor();
-      page.once("dialog", (dialog) => dialog.accept());
+      const approvalResponse = page.waitForResponse(
+        (res) =>
+          res.url().endsWith("/api/v1/pairing/approve") &&
+          res.request().method() === "POST",
+      );
+      page.once("dialog", async (dialog) => {
+        assert.match(dialog.message(), new RegExp(pending.id.slice(0, 8)));
+        await dialog.accept();
+      });
       await page.getByRole("button", { name: "允许连接", exact: true }).click();
+      const approvedResponse = await approvalResponse;
+      assert.equal(
+        approvedResponse.status(),
+        200,
+        "browser approval must succeed: " +
+          JSON.stringify(await approvedResponse.json()),
+      );
       await page
         .getByText("已允许连接。回到助手的聊天窗口，完成连接检查。")
         .waitFor();

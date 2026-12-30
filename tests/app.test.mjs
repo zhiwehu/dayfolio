@@ -1011,9 +1011,38 @@ test("isolated local production server", async (t) => {
             json: { id: noviceGrant.id, token: "synthetic-connection-token" },
           });
         });
+        await security
+          .context()
+          .grantPermissions(["clipboard-read", "clipboard-write"]);
         await novice.getByRole("button", { name: "连接新助手" }).click();
         await novice.getByLabel("给助手起个名字").fill("入门助手");
-        await novice.getByRole("button", { name: "开始连接" }).click();
+        await novice
+          .locator("form.pairing-guide")
+          .getByRole("button", { name: "复制连接文字", exact: true })
+          .click();
+        const hostedWait = novice.locator(".pairing-waiting");
+        await hostedWait.waitFor();
+        await security.waitForFunction(async () =>
+          (await navigator.clipboard.readText()).includes(
+            "本次是我明确选择连接新助手",
+          ),
+        );
+        const hostedPrompt = await security.evaluate(() =>
+          navigator.clipboard.readText(),
+        );
+        assert.match(hostedPrompt, /本次是我明确选择连接新助手/);
+        assert.match(hostedPrompt, /无需使用我的 Mac，无需让我复制密钥/);
+        assert.equal(await novice.locator(".pair-key").count(), 0);
+        assert.equal(
+          noviceGrant,
+          undefined,
+          "default hosted pairing must not issue a manual grant",
+        );
+        await hostedWait.getByRole("button", { name: "返回" }).click();
+        await novice.getByRole("button", { name: "连接新助手" }).click();
+        await novice.getByLabel("给助手起个名字").fill("入门助手");
+        await novice.getByText("助手无法自动连接？").click();
+        await novice.getByRole("button", { name: "使用连接码" }).click();
         await novice
           .locator(".pairing-guide")
           .getByRole("button", { name: "复制连接文字" })
@@ -1044,10 +1073,21 @@ test("isolated local production server", async (t) => {
           .filter({ hasText: "入门助手" })
           .getByRole("button", { name: "复制连接文字" })
           .click();
-        assert.equal(
-          await security.evaluate(() => navigator.clipboard.readText()),
-          firstPrompt,
+        await novice
+          .locator(".grant")
+          .filter({ hasText: "入门助手" })
+          .getByText("已复制", { exact: true })
+          .waitFor();
+        const activePrompt = await security.evaluate(() =>
+          navigator.clipboard.readText(),
         );
+        assert.match(activePrompt, /已有有效授权/);
+        assert.match(activePrompt, /找不到旧凭据，停止，不发起新请求/);
+        assert.doesNotMatch(
+          activePrompt,
+          /synthetic-connection-token|本次是我明确选择连接新助手/,
+        );
+        assert.equal(await novice.locator(".pair-key").count(), 0);
 
         for (const width of [320, 390, 430, 1440]) {
           await security.setViewportSize({ width, height: 844 });
