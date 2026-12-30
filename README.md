@@ -98,7 +98,7 @@ For access away from your computer, deploy your own private hosted instance. The
 - Supabase for owner authentication and PostgreSQL.
 - A private Cloudflare R2 bucket for photos and other media.
 
-Follow the [self-hosting guide](docs/self-hosting.md) (currently in Chinese), the [environment variable template](.env.example), and the database migrations in [supabase/migrations](supabase/migrations). Cloud deployment currently needs service accounts and manual configuration; it is not yet a one-click hosted template. Providers may charge for usage.
+Follow the [5-step hosted setup guide](docs/cloud-setup.md), including an application-only Vercel deploy button and an optional offline configuration check. It still requires your own service accounts, owner identity, database initialization and private storage. Providers may charge for usage. The [advanced self-hosting guide](docs/self-hosting.md) covers administration.
 
 Do not expose the local loopback service or its data directly to the internet.
 
