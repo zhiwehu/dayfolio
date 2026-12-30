@@ -19,7 +19,7 @@ Record your day by talking to the AI assistant you already use. Dayfolio turns w
 Once connected, your assistant can record actual events, attach the screenshots and photos you share, and summarize progress. Plans are not counted as completed activities.
 
 - **Health journal** — Sleep, weight, drinking water, meals, aerobic and strength exercise, and meditation.
-- **Goals and trends** — Set your own goals, then view progress across days, weeks, and months. Missing records remain unknown, not zero.
+- **Goals and trends** — Set your own goals, then view progress across days, weeks, and months. Missing records remain unknown, not zero. The owner journal gently flags possible duplicate measurements from different assistants within one minute; repeated actual records still count, and no record is automatically merged or removed.
 - **Illustrated daily journal** — Real photos, screenshots, daily notes and comics live together on a single timeline. After daily reflection, a capable assistant can automatically generate a comic when you have authorized it. Dayfolio itself does not call an image model.
 - **Your data, your choice** — Run it on your own computer without cloud accounts, or self-host an HTTPS instance for remote access.
 - **Portable records** — Download a full ZIP backup including original media; export selected dates or a daily PDF.
