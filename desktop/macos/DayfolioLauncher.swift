@@ -13,7 +13,28 @@ final class DayfolioLauncher: NSObject, NSApplicationDelegate {
     private var localURL: URL?
     private var quitting = false
 
+    private static func menuCat() -> NSImage? {
+        guard let resource = Bundle.main.resourceURL?.appendingPathComponent("DayfolioMenuCat.png"),
+              let image = NSImage(contentsOf: resource) else { return nil }
+        image.size = NSSize(width: 18, height: 18)
+        // White face, dark outline and orange ear survive both menu appearances.
+        // A template mask would discard the mascot's distinctive colors.
+        image.isTemplate = false
+        image.accessibilityDescription = "Dayfolio"
+        return image
+    }
+
     static func main() {
+        if Array(CommandLine.arguments.dropFirst()) == ["--check-menu-icon"] {
+            guard let image = menuCat(), image.size == NSSize(width: 18, height: 18),
+                  !image.isTemplate,
+                  image.representations.contains(where: { $0.pixelsWide == 36 && $0.pixelsHigh == 36 }) else {
+                print("Dayfolio menu icon resource invalid")
+                exit(1)
+            }
+            print("PASS: bundled full-color Dayfolio cat menu icon, 18pt / 36px")
+            return
+        }
         let app = NSApplication.shared
         let delegate = DayfolioLauncher()
         app.delegate = delegate
@@ -23,8 +44,12 @@ final class DayfolioLauncher: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        if let image = NSImage(systemSymbolName: "book.closed", accessibilityDescription: "Dayfolio") {
-            image.isTemplate = true
+        if let image = Self.menuCat() {
+            statusItem.button?.image = image
+        } else if let image = NSApp.applicationIconImage.copy() as? NSImage {
+            image.size = NSSize(width: 18, height: 18)
+            image.isTemplate = false
+            image.accessibilityDescription = "Dayfolio"
             statusItem.button?.image = image
         } else {
             statusItem.button?.title = "🐾"

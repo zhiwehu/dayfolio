@@ -18,6 +18,7 @@ NEXT_TELEMETRY_DISABLED=1 npm run build
 
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources/bin" "$app/Contents/Resources/app"
 resources="$app/Contents/Resources"
+node desktop/macos/menu-icon.mjs "$resources/DayfolioMenuCat.png"
 node scripts/release-version.mjs render-plist "$app/Contents/Info.plist"
 plutil -lint "$app/Contents/Info.plist"
 swiftc -swift-version 5 -parse-as-library -O -target arm64-apple-macos13.0 -framework AppKit desktop/macos/DayfolioLauncher.swift -o "$app/Contents/MacOS/Dayfolio"

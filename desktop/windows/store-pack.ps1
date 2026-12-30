@@ -28,8 +28,25 @@ try {
   } finally { $PSNativeCommandUseErrorActionPreference=$old }
   node --input-type=module -e 'import assert from "node:assert/strict"; import {pathToFileURL} from "node:url"; const {packageFingerprint}=await import(pathToFileURL(process.argv[1])); const [source,stage]=process.argv.slice(2); const fingerprint=packageFingerprint(source); assert.deepEqual(packageFingerprint(stage),fingerprint); console.log("MSIX payload byte match",fingerprint);' "$PSScriptRoot/package-fingerprint.mjs" $source $stage
   node "$PSScriptRoot/store-manifest.mjs" $stage $Mode $IdentityName $Publisher $PublisherDisplayName
-  # SDK's manifest/asset validation is intentionally not disabled.
-  & $makeAppx.FullName pack /d $stage /p $out
+  # MakeAppx reports tens of thousands of file paths. Keep output bounded so
+  # an actual SDK/install failure remains retrievable in CI logs.
+  # SDK manifest/asset validation is intentionally not disabled.
+  $packLog=Join-Path ([System.IO.Path]::GetTempPath()) ('Dayfolio MakeAppx '+[guid]::NewGuid().ToString('N')+'.log')
+  $oldNative=$PSNativeCommandUseErrorActionPreference
+  try {
+    $PSNativeCommandUseErrorActionPreference=$false
+    & $makeAppx.FullName pack /d $stage /p $out *> $packLog
+    $packStatus=$LASTEXITCODE
+    Get-Content -LiteralPath $packLog -Tail 25
+    if ($packStatus -ne 0) {
+      Select-String -LiteralPath $packLog -Pattern 'error|failed|0x[0-9a-fA-F]{8}' | Select-Object -First 30 | ForEach-Object { Write-Host $_.Line }
+      throw ("MakeAppx failed with exit code "+$packStatus)
+    }
+    Write-Host 'MakeAppx completed with SDK validation enabled.'
+  } finally {
+    $PSNativeCommandUseErrorActionPreference=$oldNative
+    Remove-Item -LiteralPath $packLog -Force -ErrorAction SilentlyContinue
+  }
   if (-not (Test-Path -LiteralPath $out -PathType Leaf)) { throw 'MSIX missing.' }
   Get-FileHash -Algorithm SHA256 -LiteralPath $out
 } finally {
