@@ -262,6 +262,11 @@ test("owner-only browser ZIP restore, exact attachments and nonempty protection"
   }
   const result = JSON.parse(await readFile(join(dir, "book.json"), "utf8"));
   assert.deepEqual(result.days, book.days);
+  const legacyDay = await fetch(base + "days/" + day, {
+    headers: { origin, cookie },
+  });
+  assert.equal(legacyDay.status, 200);
+  assert.equal((await legacyDay.json()).review_revision, 1);
   assert.deepEqual(result.goals, book.goals);
   assert.deepEqual(result.history, book.history);
   assert.equal(result.sessions.length, 1);

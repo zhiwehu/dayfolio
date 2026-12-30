@@ -98,8 +98,12 @@ export const blank = () => ({
   events: [] as Entry[],
   comics: [] as any[],
   review: null as any,
+  review_revision: undefined as number | undefined,
 });
 export type Day = ReturnType<typeof blank>;
+// Historical books may have a review but predate independent review versions.
+export const reviewVersion = (day: Day) =>
+  day.review_revision ?? (day.review ? 1 : 0);
 type Timestamp = { occurred_at?: string | null; received_at?: string | null };
 export const displayTime = (e: Timestamp) =>
   e.occurred_at ?? e.received_at ?? null;

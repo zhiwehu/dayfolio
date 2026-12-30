@@ -1,5 +1,5 @@
 import type { Book } from "./store";
-import { blank, fragmentCount } from "./model";
+import { blank, fragmentCount, reviewVersion } from "./model";
 
 // Only call after authentication. Serialize a single day, never the entire book.
 export function journalView(b: Book, now: number) {
@@ -71,6 +71,7 @@ export function journalView(b: Book, now: number) {
     const a = b.days[selected] || blank();
     return {
       ...a,
+      review_revision: reviewVersion(a),
       dates: getDates(),
       journal_date: selected,
       sync: sync(selected),
