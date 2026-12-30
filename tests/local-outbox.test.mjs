@@ -180,7 +180,7 @@ test("explicit CLI outbox survives process restart, lost receipt and revocation 
     const child = spawn(
       process.execPath,
       ["scripts/connect-agent.mjs", ...args],
-      { env, stdio: ["pipe", "pipe", "pipe"] },
+      { env: { ...env, ...extraEnv }, stdio: ["pipe", "pipe", "pipe"] },
     );
     const stdout = [],
       stderr = [];
@@ -318,10 +318,26 @@ test("explicit CLI outbox survives process restart, lost receipt and revocation 
   assert.equal(proxyHits, 0);
   await cmd("discard");
   const parallel = rawEvent(88);
-  const pair = await Promise.all([
+  // Hold the real SQLite file exclusively so contenders must wait even
+  // during open/schema initialization, then release without replaying events.
+  const exclusive = new DatabaseSync(queueFile);
+  exclusive.exec("BEGIN EXCLUSIVE");
+  const contenders = [
     queued("parallel", parallel),
     queued("parallel", parallel),
-  ]);
+  ];
+  try {
+    await new Promise((resolve) => setTimeout(resolve, 500));
+  } finally {
+    exclusive.exec("ROLLBACK");
+    exclusive.close();
+  }
+  const pair = await Promise.all(contenders);
+  assert(
+    pair.every((x) => x.code === 0),
+    "contenders must succeed",
+  );
+
   assert.deepEqual(pair.map((x) => x.result?.status).sort(), [
     "already_queued",
     "queued",

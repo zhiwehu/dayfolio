@@ -111,9 +111,20 @@ async function inspect(p, directory, optional = false) {
   }
   if (
     info.isSymbolicLink() ||
-    !(directory ? info.isDirectory() : info.isFile()) ||
-    platformPath(await realpath(p)) !== platformPath(p)
+    !(directory ? info.isDirectory() : info.isFile())
   )
+    throw Error("untrusted local queue path");
+  let canonical;
+  try {
+    canonical = await realpath(p);
+  } catch (e) {
+    // SQLite may unlink its optional rollback journal between lstat and
+    // realpath when another process finishes. Never tolerate links or
+    // non-ENOENT errors.
+    if (optional && e.code === "ENOENT") return null;
+    throw e;
+  }
+  if (platformPath(canonical) !== platformPath(p))
     throw Error("untrusted local queue path");
   if (
     process.platform !== "win32" &&
@@ -311,30 +322,40 @@ function unseal(bytes, key, aad) {
   }
 }
 const blank = () => ({ version: VERSION, blocked: false, items: [] });
+// SQLite can report BUSY/LOCKED while initializing the schema or journal
+// mode, not only at BEGIN IMMEDIATE. Retry only these lock errors, within
+// one bounded budget. Never rerun fn (it may have sent a network request).
+async function retryBusy(fn, until) {
+  for (;;) {
+    try {
+      return await fn();
+    } catch (e) {
+      if (![5, 6].includes(e.errcode & 255)) throw e;
+      if (Date.now() >= until) throw Error("queue busy");
+      await wait(50);
+    }
+  }
+}
 async function transaction(file, create, fn) {
-  const db = await openDatabase(file, create);
+  const until = Date.now() + 3000;
+  const db = await retryBusy(() => openDatabase(file, create), until);
   if (!db) return fn(null);
   let active = false;
   try {
-    const until = Date.now() + 3000;
-    for (;;) {
-      try {
-        db.exec("BEGIN IMMEDIATE");
-        active = true;
-        break;
-      } catch (e) {
-        if (![5, 6].includes(e.errcode & 255) || Date.now() > until)
-          throw Error("queue busy");
-        await wait(50);
-      }
-    }
+    await retryBusy(() => db.exec("BEGIN IMMEDIATE"), until);
+    active = true;
     const value = await fn(db);
-    db.exec("COMMIT");
+    // COMMIT returning SQLITE_BUSY leaves the same transaction active.
+    // A retry of COMMIT is not a replay of the event.
+    await retryBusy(() => db.exec("COMMIT"), Date.now() + 3000);
     active = false;
     return value;
   } finally {
-    if (active) db.exec("ROLLBACK");
-    db.close();
+    try {
+      if (active) db.exec("ROLLBACK");
+    } finally {
+      db.close();
+    }
   }
 }
 function getQueue(db, key, aad) {
