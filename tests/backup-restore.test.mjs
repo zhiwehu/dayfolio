@@ -1,7 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
-import { mkdtemp, rm, readFile, writeFile } from "node:fs/promises";
+import { spawn, execFile } from "node:child_process";
+import { promisify } from "node:util";
+import { verify, restore } from "../scripts/snapshot.mjs";
+import { mkdtemp, rm, readFile, writeFile, readdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createHash, randomUUID } from "node:crypto";
@@ -405,6 +407,50 @@ test("owner-only browser ZIP restore, exact attachments and nonempty protection"
     },
   ];
   await writeFile(join(dir, "book.json"), JSON.stringify(seeded));
+  // Exercise the documented large-capacity owner CLI against this actual
+  // production build, independent of browser availability. No real identities.
+  const download = (root) =>
+    promisify(execFile)(
+      process.execPath,
+      ["scripts/full-backup.mjs", root, "--confirm"],
+      {
+        env: {
+          ...process.env,
+          DAYFOLIO_URL: origin,
+          DAYFOLIO_PASSWORD: password,
+        },
+        timeout: 30000,
+      },
+    );
+  const backupRoot = join(dir, "cli-backup");
+  await download(backupRoot);
+  const [snapshot] = await readdir(join(backupRoot, "snapshots"));
+  const snapshotPath = join(backupRoot, "snapshots", snapshot);
+  const verified = await verify(snapshotPath);
+  assert.deepEqual(verified.tokens, []);
+  assert.deepEqual(verified.sessions, []);
+  assert.deepEqual(verified.pairings, []);
+  assert(!JSON.stringify(verified).includes(digest(oldToken)));
+  assert.deepEqual(verified.days, seeded.days);
+  const restoredHome = join(dir, "cli-restored");
+  await restore(snapshotPath, restoredHome);
+  assert.deepEqual(await readFile(join(restoredHome, mid)), png);
+  assert.deepEqual(await readFile(join(restoredHome, mid + "-thumb")), thumb);
+  assert.deepEqual(JSON.parse(await readFile(join(dir, "book.json"))), seeded);
+  // A current manifest can reference a missing object. A fresh backup attempt
+  // must not publish a partial directory or mutate journal metadata.
+  const failedRoot = join(dir, "cli-backup-failure");
+  await rm(join(dir, mid));
+  try {
+    await assert.rejects(download(failedRoot));
+    assert.deepEqual(await readdir(join(failedRoot, "snapshots")), []);
+    assert.deepEqual(
+      JSON.parse(await readFile(join(dir, "book.json"))),
+      seeded,
+    );
+  } finally {
+    await writeFile(join(dir, mid), png);
+  }
   const incoming = structuredClone(book);
   incoming.goals[0].value = 2800;
   incoming.days[day].events[0].payload.volume_ml = 500;
