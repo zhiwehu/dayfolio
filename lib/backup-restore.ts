@@ -135,6 +135,7 @@ export function canRestore(b: Book) {
     !Object.keys(b.requests).length &&
     ![
       b.media,
+      b.media_cleanup || [],
       b.goals,
       b.periods,
       b.characters,

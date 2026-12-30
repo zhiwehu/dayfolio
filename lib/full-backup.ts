@@ -48,7 +48,7 @@ export function fullBackupManifest(source: Book) {
     .filter((m) => m.ready || (m.alias && ids.has(m.alias)))
     .map(({ upload_id, expires, ...m }) => m);
   const { days, requests, goals, periods, characters, history, audit } = source;
-  const book: Book = {
+  const book: Omit<Book, "media_cleanup"> = {
     days,
     media,
     requests,

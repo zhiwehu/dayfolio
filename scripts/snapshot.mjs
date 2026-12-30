@@ -77,7 +77,10 @@ export async function snapshot(base, load) {
     .sort()
     .pop();
   const prev = last && join(root, last);
-  const book = await load();
+  const source = await load();
+  // A snapshot moves finished journal data, never pending storage jobs or
+  // temporary upload capabilities from the source installation.
+  const { media_cleanup: _cleanup, ...book } = source;
   if (
     !book.days ||
     !Array.isArray(book.media) ||
@@ -86,6 +89,10 @@ export async function snapshot(base, load) {
     book.pairings?.length
   )
     throw Error("schema");
+  const readyIds = new Set(book.media.filter((m) => m.ready).map((m) => m.id));
+  book.media = book.media
+    .filter((m) => m.ready || (m.alias && readyIds.has(m.alias)))
+    .map(({ upload_id: _upload, expires: _expires, ...m }) => m);
   const json = JSON.stringify(book);
   const sums = { "book.json": hash(json) };
   let prior = {};
