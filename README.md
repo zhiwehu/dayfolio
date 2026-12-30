@@ -98,7 +98,7 @@ For access away from your computer, deploy your own private hosted instance. The
 - Supabase for owner authentication and PostgreSQL.
 - A private Cloudflare R2 bucket for photos and other media.
 
-Follow the [self-hosting guide](docs/self-hosting.md) (currently in Chinese), the [environment variable template](.env.example), and the database migrations in [supabase/migrations](supabase/migrations). Cloud deployment currently needs service accounts and manual configuration; it is not yet a one-click hosted template. Providers may charge for usage.
+Follow the [5-step hosted setup guide](docs/cloud-setup.md), including an application-only Vercel deploy button and an optional offline configuration check. It still requires your own service accounts, owner identity, database initialization and private storage. Providers may charge for usage. The [advanced self-hosting guide](docs/self-hosting.md) covers administration.
 
 Do not expose the local loopback service or its data directly to the internet.
 
@@ -130,7 +130,7 @@ Developers can connect through an OpenAI-independent [agent skill](skills/dayfol
 
 In Settings, choose **数据与备份** (Data & backup), then **下载手账** (Download journal):
 
-- **Full backup:** A checksummed ZIP contains journal data, revisions, goals, original media, thumbnails and comics. Browser transfers are limited to 128 MiB; larger archives can use the documented CLI tools.
+- **Full backup:** A checksummed ZIP contains journal data, revisions, goals, original media, thumbnails and comics. Local desktop/Docker downloads use verified, disk-staged native browser transfers (under 2 GiB, subject to free space and metadata limits). Hosted browser downloads and local browser ZIP imports remain limited to 128 MiB; larger local restores use the documented directory snapshot tools.
 - **Restore a complete backup:** In a local desktop or Docker journal, choose **导入完整手账** and select a ZIP for automatic validation. Choose Restore for an empty journal, or Replace current journal for a non-empty local journal. Review the confirmation dialog and enter the current password only at that final step. The entire target journal is replaced, not merged; existing assistant grants are revoked and must reconnect. A verified private recovery ZIP of the old journal is saved locally before replacement (each archive must fit the 128 MiB limit). Download it from the import panel; retain it securely. Login passwords and source grants are never imported. A completely empty hosted destination can restore a complete ZIP up to 3 MiB and 64 attachment files (including thumbnails), after current-password confirmation. Hosted replacement or merging and larger hosted imports are not supported; use the local desktop or Docker recovery path. Keep the original archive until a verified restore receipt is available.
 - **Read or share a date:** Export a selected date range as JSON, or download a day's PDF. A PDF or date export is not a complete restore archive.
 
