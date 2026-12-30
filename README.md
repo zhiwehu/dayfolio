@@ -39,9 +39,10 @@ All three editions use the same logical journal format but have separate data st
 ### 1. macOS desktop
 
 1. [Download Dayfolio 1.0.0 for Apple Silicon (notarized build 2)](https://github.com/zhiwehu/dayfolio/releases/download/v1.0.0/Dayfolio-1.0.0-macos-arm64-build2-notarized.zip) from GitHub Releases.
-2. This build was Apple-notarized and includes the source through PR #12; later changes on main are not included in this installer. The older **preview** asset is historical and not notarized. Do not bypass macOS security warnings.
-3. Unzip the app and open Dayfolio. The bundled local service selects a loopback port and opens the journal in your browser.
-4. Set a personal password on first launch. Then connect an assistant. Use the menu-bar icon, Dock menu, or ⌘Q in Dayfolio to quit safely.
+2. Unzip the Apple-notarized package and open Dayfolio. The bundled local service selects a loopback port and opens the journal in your browser.
+3. Set a personal password on first launch. Then connect an assistant. Use the menu-bar icon, Dock menu, or ⌘Q in Dayfolio to quit safely.
+
+This 1.0.0 installer contains the source through PR #12, not later main-branch updates. Do not bypass macOS security warnings.
 
 The app uses its own private data directory in Application Support, separate from Docker and the Node.js installation. It does not automatically import an existing journal. Use a full backup to migrate into a fresh journal. Windows and Intel Mac desktop builds are not released.
 
