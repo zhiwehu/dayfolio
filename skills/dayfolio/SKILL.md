@@ -27,7 +27,7 @@ description: Connect a Dayfolio journal, record confirmed personal events, compa
 2. MCP 使用稳定的 message_id、journal_date 和 events。HTTP 发送事件数组，每项包含 journal_date、稳定客户端名 source_system、source_type 为 conversation、external_event_id（消息标识加事件序号）、occurred_at、kind、raw_text、precision 和 payload。时间用带偏移的 ISO 8601，口述用 reported。每个日期批次使用独立稳定标识，HTTP 将其放入 Idempotency-Key。
 3. 饮水 water 只记本次增量 volume_ml，累计值无法换算时先问。冥想 meditation、阅读 reading、睡眠 sleep 用 duration_s 秒。体重 weight 用 kg。运动 exercise 填 action，已知再加 distance_m、duration_s、training_type 和同一训练共用的 session_id。生活 life、心情 mood 用空对象。其他字段参考工具定义或 OpenAPI。
 4. 仅成功回执才表示已保存。保留事件 ID 和版本。超时、429 或 5xx 有限退避重试，保持请求体和标识不变。409 先核对，401 或 403 停止并说明授权问题。401 `grant_revoked` / `grant_expired`（`stop_sync: true`）意味着该授权已失效：立即暂停此连接的写入、复盘、媒体上传和自动重试，告知用户；不使用其他授权补写，保留未同步内容但不发送。其他 401 同样停止，等待用户安全配置新授权；403 复核权限，不扩大范围。只有用户明确重新授权、检查新连接并重新允许记录后才恢复。Dayfolio 无法主动给离线聊天助手推送消息，用户可能转发不含密钥的撤销通知，应按站点和授权编号匹配旧授权，不误停其他新授权。没有回执就告诉用户尚未确认，不切换通道补写。
-5. 有摘要权限时，从单日回执 goal_progress 简短反馈相关项目。difference 为实际值减目标，秒换算成分钟或小时。unrecorded 不算零，体重只作参考。无权限时不猜测进度。
+5. 有摘要权限时，从最新的单日回执 goal_progress 简短反馈相关项目。网页当前设置的目标是唯一依据，不使用旧对话或记忆中的目标；目标未设置、摘要不可得或授权不足时不猜测。力量训练以当天实际动作总次数 reps 计算，不以场次数或组数替代。difference 为实际值减目标，秒换算成分钟或小时。unrecorded 不算零，体重只作参考。无权限时不猜测进度。
 6. 用户要求复盘或已授权的收尾任务触发时，先读当日摘要，结合已知事实、目标和最新 source_revision 写入 title、daily_summary、reflection、next_steps 和版本。给一项可行建议。无依据不补写，版本冲突重新核对。
 7. 用户已允许漫画生成且助手具备图像生成能力时，完成当日（尤其晚间）复盘后，自动根据当天已核实的真实片段生成并登记一幅漫画；选择合适的分镜并引用自身事件 ID。已有当日有效漫画则不重复生成，除非用户要求更新。能力不足、授权缺失或事实不足时如实说明，不虚构、不调用未经授权的图像服务。
 

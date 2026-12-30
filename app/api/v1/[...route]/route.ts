@@ -470,7 +470,8 @@ async function handle(r: NextRequest) {
         return out;
       }
       if (token && !get) token.last_used_at = now;
-      const { sync, dates, info, goals, dayView } = journalView(b, now);
+      const view = journalView(b, now);
+      const { sync, info, goals, dayView } = view;
       const progress = (
         day: string,
         metrics = aggregate(b.days[day] || blank()),
@@ -480,7 +481,7 @@ async function handle(r: NextRequest) {
           weight: "kg",
           sleep: "s",
           aerobic: "s",
-          strength: "sessions",
+          strength: "reps",
           meditation: "s",
         };
         const targets = goals(day);
@@ -559,7 +560,7 @@ async function handle(r: NextRequest) {
             local && process.env.DAYFOLIO_CONTAINER !== "1"
               ? process.cwd() + "/scripts/agent.mjs"
               : undefined,
-          receipts: dates
+          receipts: view.dates
             .map((date) => ({ date, ...sync(date) }))
             .filter((x) => x.count || x.pending)
             .slice(-5)
@@ -645,7 +646,7 @@ async function handle(r: NextRequest) {
           )
             fail(400, "range");
           if (goal.kind === "strength" && !Number.isSafeInteger(goal.value))
-            fail(400, "sessions");
+            fail(400, "reps");
         }
         b.goals.push(...rows);
         return json({ ok: true, currentGoals: goals(today()) });
@@ -867,7 +868,7 @@ async function handle(r: NextRequest) {
             goals: goals(id),
             goal_progress: progress(id, metrics),
             review_brief:
-              "结合已确认的经历和 goal_progress，选一两项相关记录写回顾和可行建议。difference 为实绩减目标，时间单位为秒。未记录不等于零，体重只作参考，不推测健康结论。提交前核对 source_revision。",
+              "结合已确认的经历和最新 goal_progress（网页设置的目标为准，不使用历史记忆的目标），选一两项相关记录写回顾和可行建议。力量训练按实际动作总次数 reps，时间单位为秒；difference 为实绩减目标。未记录不等于零，体重只作参考，不推测健康结论。提交前核对 source_revision。",
             comic_brief:
               "日系极简卡通插画，柔和色块、手绘细线、适当留白，画内无文字。日记主人公为成年男性，四格保持同一人物。未获肖像授权时仅使用虚构男性角色。",
             events: a.events
@@ -981,7 +982,7 @@ async function handle(r: NextRequest) {
           fail(400, "range");
         if (
           token &&
-          !dates.some(
+          !view.dates.some(
             (d) =>
               d >= data.from &&
               d <= data.to &&
@@ -1005,11 +1006,11 @@ async function handle(r: NextRequest) {
       }
       if (get && (path === "trends" || path === "export")) {
         allow();
-        const from = date.parse(q.get("from") || dates[0] || today()),
-          to = date.parse(q.get("to") || dates.at(-1) || today());
+        const from = date.parse(q.get("from") || view.dates[0] || today()),
+          to = date.parse(q.get("to") || view.dates.at(-1) || today());
         if (from > to || Date.parse(to) - Date.parse(from) > 86400000 * 36525)
           fail(400, "range");
-        const range = dates.filter((d) => d >= from && d <= to),
+        const range = view.dates.filter((d) => d >= from && d <= to),
           periods = b.periods.filter((x) => x.from >= from && x.to <= to);
         if (path === "export") {
           if (r.headers.get("x-confirm-export") !== "yes") fail(400, "confirm");
@@ -1103,7 +1104,7 @@ async function handle(r: NextRequest) {
             duration: "s",
             aerobic: "s",
             aerobic_distance_m: "m",
-            strength: "sessions",
+            strength: "reps",
             actions: "reps",
           },
         });

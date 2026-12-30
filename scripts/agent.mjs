@@ -110,7 +110,7 @@ const payload = z.strictObject({
 });
 register(
   "record_message",
-  "用户在对话中报告已经发生的事实时自动调用。不要记录计划、假设或重复回顾。输入稳定消息标识、上海日期、必要原话与各条结构化事实。未知时间填 null，饮水只写本次增量，生活和感受用空 payload。成功后核对回执，按 goal_progress 反馈本次相关目标。",
+  "用户在对话中报告已经发生的事实时自动调用。不要记录计划、假设或重复回顾。输入稳定消息标识、上海日期、必要原话与各条结构化事实。未知时间填 null，饮水只写本次增量，生活和感受用空 payload。成功后核对回执，按最新 goal_progress（网页设置的目标为准，勿使用旧记忆）反馈本次相关目标。力量按明确动作次数 reps 累计。",
   {
     message_id: z.string().min(1).max(150),
     journal_date: date,

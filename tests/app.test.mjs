@@ -47,6 +47,16 @@ test("isolated local production server", async (t) => {
     "public setup resources match the packaged skill and API contract",
     async () => {
       const discovery = await (await fetch(base + "health")).json();
+      const publicArt = await fetch(origin + "/cat.webp");
+      assert.match(
+        publicArt.headers.get("cache-control") || "",
+        /public.*max-age=3600/,
+      );
+      const healthResponse = await fetch(base + "health");
+      assert.match(
+        healthResponse.headers.get("cache-control") || "",
+        /no-store/,
+      );
       for (const [url, content, type] of [
         [discovery.skill, skill, "text/markdown"],
         [

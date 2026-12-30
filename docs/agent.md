@@ -92,7 +92,7 @@ node
 在用户同意自动记录后，将设置页同一段「复制连接文字」中的规则加入智能体的长期配置；首次和更新共用此文字，不需要额外的目标对照指令。MCP 客户端更新桥接脚本后需重新加载。普通 HTTP 智能体按以下步骤执行。
 
 1. 用户报告已发生的事实时调用 record_message 或 POST /events，使用稳定的消息标识。只在收到回执后说已记录。跳过计划、假设和重复回顾。
-2. 有 journal:read-summary 的写入者在单日回执中可见 goal_progress。按 journal_date 汇总。actual、target 和 difference 分别表示实绩、目标和实绩减目标。单位为 kg、mL、秒或场次。只反馈与消息相关的内容。unrecorded 表示无记录，不能当作零。体重仅作参考，不能把数值更高解读为达标。
+2. 有 journal:read-summary 的写入者在单日回执中可见 goal_progress。按 journal_date 汇总。actual、target 和 difference 分别表示实绩、目标和实绩减目标。单位为 kg、mL、秒或 reps（动作次数）。始终以最新回执或实时摘要中的目标为准，不能使用旧对话记忆中的目标。只反馈与消息相关的内容。unrecorded 表示无记录，不能当作零。体重仅作参考，不能把数值更高解读为达标。
 3. 收尾时调用 check_day 或 GET /days/{date}/summary，以最新目标、记录和 source_revision 调用 write_review 或 POST /days/{date}/review。简短回顾具体事实，并给出一项可行建议。不要为追赶目标安排突击饮水或运动。没有摘要权限不推断全天情况。定时触发由智能体端配置，网站不会在后台读取聊天。
 
 ## 写入合同
@@ -156,7 +156,7 @@ printf 'Authorization: Bearer %s\n' "$DAYFOLIO_TOKEN" | curl -fsS -H @- "$DAYFOL
 
 ## 每日自动归档
 
-收到对话时将原消息的 received_at 传给 record_message。截图的实际时间明确时填 captured_at，只有能确认对应事件发生时间时才同时填 occurred_at。有氧时长与距离分别累计为 aerobic（秒）和 aerobic_distance_m。力量目标 strength 按日计次，优先使用同源 session_id，否则按同一时刻合并。没有时间时用 source_ref 标识同一消息，均缺失时同源动作保守合并。旧步行和阅读目标仍可在 settings 与导出中找回，不自动转换。
+收到对话时将原消息的 received_at 传给 record_message。截图的实际时间明确时填 captured_at，只有能确认对应事件发生时间时才同时填 occurred_at。有氧时长与距离分别累计为 aerobic（秒）和 aerobic_distance_m。力量目标 strength 按日累计明确记录的动作总次数 reps；仅有组数或场次、未知动作次数时不猜测，保留未记录。strength_sessions 是独立场次统计，优先使用同源 session_id，否则按同一时刻合并。没有时间时用 source_ref 标识同一消息，均缺失时同源动作保守合并。旧步行和阅读目标仍可在 settings 与导出中找回，不自动转换。
 
 获一次授权的图像智能体在当日复盘后核对 check_day 与自身回执，选择四个已核实片段。遵循摘要的 comic_brief，日记主人公为成年男性，不能将本人画成女性。无肖像授权时仅用虚构人物，保持人物一致，按事件变化构图与动作，采用日系极简卡通插画、柔和色块和手绘细线，保留适当留白，画内无文字。通过 attach_image 上传 comic，再调用 register_comic，传 character_version 为 null、style 为“通用插画”，每格引用自己的事件 ID。仅使用获准的生成服务。没有足够事实就留空，不跨日复用图。
 
