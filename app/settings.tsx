@@ -41,7 +41,7 @@ const sections = [
   {
     id: "account",
     title: "账号与安全",
-    description: "登录方式、密码与退出",
+    description: "登录方式与密码",
     icon: ShieldCheck,
   },
   {
@@ -193,6 +193,18 @@ export default function Settings({
               <ArrowUpRight aria-hidden="true" />
             </a>
           </div>
+          <button
+            type="button"
+            className="signout"
+            onClick={async () => {
+              await api("logout", {});
+              sessionStorage.removeItem("trend");
+              location.replace("/login");
+            }}
+          >
+            <LogOut aria-hidden="true" />
+            退出登录
+          </button>
         </aside>
         {active && (
           <section
@@ -288,17 +300,6 @@ export default function Settings({
                   email={s.email}
                   pending={s.pendingEmail}
                 />
-                <button
-                  className="signout"
-                  onClick={async () => {
-                    await api("logout", {});
-                    sessionStorage.removeItem("trend");
-                    location.replace("/login");
-                  }}
-                >
-                  <LogOut />
-                  退出登录
-                </button>
               </>
             )}
             {active === "data" && (
