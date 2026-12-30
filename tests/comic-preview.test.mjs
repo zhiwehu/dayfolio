@@ -159,7 +159,8 @@ test("comic preview displays promptly, upgrades when needed, and preserves origi
     await route.continue().catch(() => {});
   });
   const originalRequested = p.waitForRequest((r) => r.url() === target(ids[1]));
-  await p.goto(origin + "/journal/" + days[1]);
+  // The deliberately gated original may hold the load event open until release().
+  await p.goto(origin + "/journal/" + days[1], { waitUntil: "domcontentloaded" });
   // A delayed 1440x1800 original must not block the exact 480px preview.
   const preview = p.locator(".comic-art img.loaded");
   await preview.waitFor();
