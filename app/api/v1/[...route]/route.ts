@@ -55,6 +55,7 @@ import {
   remove,
   max,
   accessURL,
+  hostedMediaAccess,
   uploadURL,
 } from "../../../../lib/store";
 const json = (x: unknown) =>
@@ -276,6 +277,31 @@ async function handle(r: NextRequest) {
         out.cookies.delete(cookieName);
         return out;
       });
+    }
+    // Only the ordinary hosted owner-cookie thumbnail/original access path
+    // gets the narrow projection. All other requests keep the legacy checks.
+    if (
+      !local &&
+      get &&
+      bearer === null &&
+      cookie &&
+      p === "media" &&
+      op === "access" &&
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(
+        id,
+      ) &&
+      [...q.keys()].every((name) => name === "thumb" || name === "download")
+    ) {
+      const response = await hostedMediaAccess(cookie, id, async () =>
+        NextResponse.redirect(
+          await accessURL(
+            id + (q.has("thumb") ? "-thumb" : ""),
+            q.has("download"),
+          ),
+          { headers: { "Cache-Control": "private,no-store" } },
+        ),
+      );
+      if (response) return response;
     }
     const write =
       !get &&
