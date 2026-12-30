@@ -37,6 +37,31 @@ const rawEvent = (n = 1) => ({
 });
 const digest = (v) => createHash("sha256").update(v).digest("hex");
 
+async function closeHttpFixture(server) {
+  if (!server.listening) {
+    server.closeAllConnections();
+    return;
+  }
+  const closed = new Promise((resolve, reject) =>
+    server.close((error) => (error ? reject(error) : resolve())),
+  );
+  server.closeAllConnections();
+  await closed;
+}
+
+async function waitForCli(child) {
+  // Wait for stdio to drain, not just process exit. Bound fixture failures
+  // so an unexpected child cannot keep the whole CI run alive indefinitely.
+  const timer = setTimeout(() => child.kill("SIGKILL"), 60000);
+  try {
+    const [code, signal] = await once(child, "close");
+    assert.equal(signal, null, "synthetic CLI terminated before completion");
+    return code;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 test("explicit CLI outbox survives process restart, lost receipt and revocation without replay across grants", async (t) => {
   const root = await realpath(await mkdtemp(join(tmpdir(), "df-outbox-")));
   t.after(() => rm(root, { force: true, recursive: true }));
@@ -144,7 +169,7 @@ test("explicit CLI outbox survives process restart, lost receipt and revocation 
   });
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
-  t.after(() => server.close());
+  t.after(() => closeHttpFixture(server));
   let proxyHits = 0,
     proxyBearer = false;
   const proxy = createServer((req, res) => {
@@ -159,7 +184,7 @@ test("explicit CLI outbox survives process restart, lost receipt and revocation 
   });
   proxy.listen(0, "127.0.0.1");
   await once(proxy, "listening");
-  t.after(() => proxy.close());
+  t.after(() => closeHttpFixture(proxy));
   const proxyUrl = "http://127.0.0.1:" + proxy.address().port;
   const hostileProxy = {
     NODE_USE_ENV_PROXY: "1",
@@ -188,7 +213,7 @@ test("explicit CLI outbox survives process restart, lost receipt and revocation 
     child.stderr.on("data", (v) => stderr.push(v));
     child.stdin.on("error", () => {});
     child.stdin.end(input);
-    const [code] = await once(child, "exit");
+    const code = await waitForCli(child);
     const raw = Buffer.concat(stdout).toString();
     return {
       code,
@@ -209,7 +234,7 @@ test("explicit CLI outbox survives process restart, lost receipt and revocation 
     queueFile = stateFile.replace(/\.json$/, ".outbox.sqlite");
   const state = JSON.parse(await readFile(stateFile, "utf8"));
   const fixtureEvent = rawEvent(123);
-  await new Promise((resolve) => server.close(resolve));
+  await closeHttpFixture(server);
   const before = requests;
   assert.equal(
     (await queued("stable-one", fixtureEvent)).result.status,
@@ -689,7 +714,7 @@ test("queue writes only the actual local server event endpoint after owner appro
     proc.stdout.on("data", (c) => chunks.push(c));
     proc.stdin.on("error", () => {});
     proc.stdin.end(input);
-    const [code] = await once(proc, "exit");
+    const code = await waitForCli(proc);
     return { code, result: JSON.parse(Buffer.concat(chunks).toString()) };
   };
   const name = "synthetic actual",
