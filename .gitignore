@@ -54,6 +54,7 @@ dist/macos/
 !desktop/windows/*.cs
 !desktop/windows/*.ps1
 !desktop/windows/*.md
+!desktop/windows/global.json
 !desktop/windows/Launcher/*.cs
 !desktop/windows/Launcher/*.csproj
 !desktop/windows/Connector/*.cs

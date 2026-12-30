@@ -30,7 +30,7 @@ jobs:
           cache: npm
       - uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: "10.0.x"
+          global-json-file: desktop/windows/global.json
       - name: Read version
         id: version
         shell: pwsh

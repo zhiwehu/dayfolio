@@ -42,7 +42,7 @@ x64 (a build/smoke environment, not proof of desktop edition support).
 
 ## Developer build (Windows x64 only)
 
-Install Node **22.22.3 x64**, the .NET **10 SDK** and PowerShell 7 on a trusted
+Install Node **22.22.3 x64**, the exact .NET SDK pinned in `desktop/windows/global.json` (**10.0.405**) and PowerShell 7 on a trusted
 Windows build machine. Build from a clean source snapshot:
 
 ```powershell

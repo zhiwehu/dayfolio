@@ -3,8 +3,16 @@ $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 if (-not $IsWindows -or (node -p 'process.arch') -ne 'x64') { throw 'Build on Windows x64.' }
 if ((node -v) -ne 'v22.22.3') { throw 'Use the pinned Windows x64 Node 22.22.3 runtime.' }
-if ((dotnet --version) -notmatch '^10\.') { throw 'Use the .NET 10 SDK.' }
 $repo = (Resolve-Path "$PSScriptRoot/../..").Path
+# SDK selection follows the working directory, not the .csproj path. On hosted
+# runners several SDK majors coexist, so resolve the Windows-only global.json.
+$expectedSdk = (Get-Content "$PSScriptRoot/global.json" -Raw | ConvertFrom-Json).sdk.version
+Push-Location $PSScriptRoot
+try {
+  $selectedSdk = (dotnet --version | Select-Object -Last 1).Trim()
+  Write-Host "Selected .NET SDK: $selectedSdk (expected $expectedSdk)"
+  if ($selectedSdk -ne $expectedSdk) { throw 'Use the exact pinned Windows .NET SDK.' }
+} finally { Pop-Location }
 Set-Location $repo
 if (Test-Path $Output) { throw 'Choose a new output directory.' }
 $meta = node scripts/release-version.mjs check | ConvertFrom-Json
@@ -18,8 +26,11 @@ node --input-type=module -e 'import sharp from "sharp"; import {writeFileSync} f
 New-Item -ItemType Directory -Path $Output | Out-Null
 $target=(Resolve-Path $Output).Path
 # Self-contained WinForms and console helper; no machine .NET installation.
-dotnet publish desktop/windows/Launcher/Dayfolio.csproj -c Release -r win-x64 --self-contained true -o $target "-p:Version=$version" "-p:FileVersion=$buildVersion"
-dotnet publish desktop/windows/Connector/DayfolioConnect.csproj -c Release -r win-x64 --self-contained true -o "$target/connect" "-p:Version=$version" "-p:FileVersion=$buildVersion"
+Push-Location $PSScriptRoot
+try {
+  dotnet publish Launcher/Dayfolio.csproj -c Release -r win-x64 --self-contained true -o $target "-p:Version=$version" "-p:FileVersion=$buildVersion"
+  dotnet publish Connector/DayfolioConnect.csproj -c Release -r win-x64 --self-contained true -o "$target/connect" "-p:Version=$version" "-p:FileVersion=$buildVersion"
+} finally { Pop-Location }
 New-Item -ItemType Directory -Path "$target/runtime","$target/app","$target/app/.next" | Out-Null
 Copy-Item (node -p 'process.execPath') "$target/runtime/node.exe"
 function Copy-Tree([string]$Source,[string]$Destination,[string[]]$Exclude=@()) {
