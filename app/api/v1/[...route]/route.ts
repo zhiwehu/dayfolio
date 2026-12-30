@@ -42,6 +42,10 @@ import {
   fail,
   login,
   initializeLocalPassword,
+  generateLocalRecovery,
+  resetLocalPassword,
+  localRecoveryEnabled,
+  localRecoverySupported,
   localSetupAvailable,
   changeAccount,
   verifyEmailChange,
@@ -138,6 +142,7 @@ async function handle(r: NextRequest) {
       path === "backup/full" ||
       p === "account" ||
       p === "password-recovery" ||
+      p === "local-recovery" ||
       path === "setup" ||
       p === "pairing";
     const k =
@@ -244,6 +249,40 @@ async function handle(r: NextRequest) {
     if (path === "setup") {
       if (!local || !post) fail(404, "route");
       if (bearer || r.headers.get("origin") !== origin) fail(403, "origin");
+    }
+    // Offline recovery accepts only the explicit local loopback deployment.
+    if (p === "local-recovery") {
+      if (
+        !localRecoverySupported() ||
+        !post ||
+        !["local-recovery/generate", "local-recovery/complete"].includes(path)
+      )
+        fail(404, "route");
+      if (
+        bearer ||
+        r.headers.get("origin") !== origin ||
+        r.headers.get("sec-fetch-site") === "cross-site"
+      )
+        fail(403, "origin");
+      if (path === "local-recovery/complete") {
+        const { code, password } = z
+          .strictObject({
+            code: z.string().min(1).max(100),
+            password: z
+              .string()
+              .min(12)
+              .max(128)
+              .refine((v) => v === v.trim()),
+          })
+          .parse(input);
+        return await transaction(true, async (b) => {
+          await resetLocalPassword(b, code, password);
+          const out = json({ ok: true });
+          out.cookies.delete(cookieName);
+          return out;
+        });
+      }
+      if (!cookie) fail(401, "unauthorized");
     }
     // Password recovery is deliberately public but same-origin only, never agent-authenticated.
     if (p === "password-recovery") {
@@ -405,7 +444,7 @@ async function handle(r: NextRequest) {
         return json({ status: "pending" });
       }
       if (post && (path === "login" || path === "setup")) {
-        const { email, password } =
+        const { email, password, create_recovery } =
           path === "setup"
             ? {
                 email: "",
@@ -416,6 +455,7 @@ async function handle(r: NextRequest) {
                       .min(12)
                       .max(128)
                       .refine((v) => v === v.trim()),
+                    create_recovery: z.boolean().optional(),
                   })
                   .parse(input),
               }
@@ -423,16 +463,23 @@ async function handle(r: NextRequest) {
                 .object({
                   email: z.string().default(""),
                   password: z.string().min(1),
+                  create_recovery: z.undefined().optional(),
                 })
                 .parse(input);
-        if (path === "setup") await initializeLocalPassword(password);
+        const recovery_code =
+          path === "setup"
+            ? await initializeLocalPassword(password, create_recovery)
+            : undefined;
         const key = await login(email, password);
         b.sessions = b.sessions.filter((s) => s.until > now).slice(-9);
         b.sessions.push({
           id: hash(key),
           until: now + (local ? 86400000 : 3600000),
         });
-        const out = json({ ok: true });
+        const out = json({
+          ok: true,
+          ...(recovery_code ? { recovery_code } : {}),
+        });
         out.cookies.set(cookieName, key, {
           httpOnly: true,
           sameSite: "strict",
@@ -473,6 +520,13 @@ async function handle(r: NextRequest) {
       if (token && !(token.expires > now)) fail(401, "grant_expired");
       const identity = bearer ? null : await session(b, cookie);
       if (bearer ? !token : !identity) fail(401, "unauthorized");
+      if (post && path === "local-recovery/generate") {
+        if (token) fail(403, "scope");
+        const { current } = z
+          .strictObject({ current: z.string().min(1).max(128) })
+          .parse(input);
+        return json({ recovery_code: await generateLocalRecovery(current) });
+      }
       if (get && path === "connection") {
         if (!token) fail(403, "agent_only");
         return json({
@@ -833,6 +887,9 @@ async function handle(r: NextRequest) {
         allow();
         return json({
           local,
+          ...(local
+            ? { localRecoveryEnabled: await localRecoveryEnabled() }
+            : {}),
           email: identity?.email,
           pendingEmail: identity?.pending,
           agentContainer: local && process.env.DAYFOLIO_CONTAINER === "1",

@@ -1,4 +1,4 @@
-import { createHash, randomUUID, scrypt, timingSafeEqual } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import { constants } from "node:fs";
 import path from "node:path";
@@ -15,6 +15,15 @@ import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import type { Day } from "./model";
 import type { UploadReservation } from "./upload-reservations";
 import { replacePrivateFile, withLocalBookLock } from "./local-book.mjs";
+import {
+  parseLocalCredential,
+  credentialFor,
+  encodeLocalCredential,
+  verifyLocalPassword,
+  newRecoveryCode,
+  checkRecoveryCode,
+  attemptRecovery,
+} from "./local-credentials.ts";
 export const env = process.env,
   local =
     (env.NODE_ENV === "development" || env.DAYFOLIO_LOCAL === "1") &&
@@ -54,6 +63,7 @@ const empty = () => ({
 export type Book = ReturnType<typeof empty> & {
   pairing_budget?: { until: number; count: number };
   upload_reservations?: UploadReservation[];
+  local_auth_epoch?: string;
 };
 let sql: ReturnType<typeof postgres> | undefined;
 function hostedSql() {
@@ -142,6 +152,10 @@ export async function transaction(
             if (e.code === "ENOENT") return empty();
             throw e;
           });
+        // The recovery password file commits before the ledger. A crash between
+        // them cannot authorize old sessions/grants even on a read-only request.
+        const credential = await readLocalCredential();
+        applyLocalEpoch(b, credential?.metadata.epoch);
         const before = skipUnchanged && write ? JSON.stringify(b) : undefined;
         const out = await fn(b);
         if (write) {
@@ -176,17 +190,85 @@ function auth() {
   );
 }
 const passwordFile = path.join(root, "password.txt");
-// New local volumes use an owner-chosen password; existing/bootstrap secrets remain compatible.
-const localHash = (password: string, salt: string) =>
-  new Promise<Buffer>((resolve, reject) =>
-    scrypt(
-      password,
-      salt,
-      64,
-      { N: 131072, r: 8, p: 1, maxmem: 192 * 1024 * 1024 },
-      (err, key) => (err ? reject(err) : resolve(key)),
-    ),
+// Every local mutation is serialized by the same cross-process book lock.
+async function readLocalCredential() {
+  const raw = await fs.readFile(passwordFile, "utf8").catch((e) => {
+    if (e.code === "ENOENT") return null;
+    throw e;
+  });
+  if (raw === null) return null;
+  try {
+    return parseLocalCredential(raw);
+  } catch {
+    return fail(503, "local_credentials_invalid");
+  }
+}
+function applyLocalEpoch(b: Book, epoch?: string) {
+  if (epoch === b.local_auth_epoch) return;
+  b.sessions = [];
+  for (const grant of b.tokens)
+    if (!grant.revoked) {
+      grant.revoked = true;
+      grant.revoked_at = Date.now();
+    }
+  b.pairings = [];
+  for (const medium of b.media)
+    if (!medium.ready && medium.upload_id) medium.expires = 0;
+  if (epoch) b.local_auth_epoch = epoch;
+  else delete b.local_auth_epoch;
+}
+export function localRecoverySupported() {
+  return (
+    local &&
+    env.DAYFOLIO_LOCAL === "1" &&
+    /^http:\/\/127\.0\.0\.1:\d+$/.test(origin)
   );
+}
+function requireLocalRecovery() {
+  if (!localRecoverySupported()) fail(404, "route");
+}
+export async function localRecoveryEnabled() {
+  if (!localRecoverySupported()) return undefined;
+  return !!(await readLocalCredential())?.metadata.recovery;
+}
+export async function generateLocalRecovery(password: string) {
+  requireLocalRecovery();
+  const record = await readLocalCredential();
+  if (!record || !(await verifyLocalPassword(record, password)))
+    return fail(401, "login_failed");
+  const { code, recovery } = newRecoveryCode(),
+    meta = { epoch: record.metadata.epoch, recovery };
+  const next =
+    "legacy" in record
+      ? await credentialFor(password, meta)
+      : { ...record, metadata: meta };
+  await replacePrivateFile(passwordFile, encodeLocalCredential(next));
+  return code;
+}
+export async function resetLocalPassword(
+  b: Book,
+  code: string,
+  password: string,
+) {
+  requireLocalRecovery();
+  const record = await readLocalCredential();
+  if (!record || "legacy" in record || !record.metadata.recovery)
+    return fail(400, "local_recovery_unavailable");
+  const attempts = attemptRecovery(record.metadata, Date.now());
+  if (!attempts) return fail(429, "local_recovery_rate");
+  if (!checkRecoveryCode(record.metadata.recovery, code)) {
+    await replacePrivateFile(
+      passwordFile,
+      encodeLocalCredential({ ...record, metadata: attempts }),
+    );
+    return fail(400, "invalid_local_recovery_code");
+  }
+  const epoch = randomUUID(),
+    next = await credentialFor(password, { epoch });
+  // Atomic replacement consumes the code and commits new password and epoch.
+  await replacePrivateFile(passwordFile, encodeLocalCredential(next));
+  applyLocalEpoch(b, epoch);
+}
 async function absent(file: string) {
   try {
     await fs.lstat(file);
@@ -198,52 +280,52 @@ async function absent(file: string) {
 }
 export async function localSetupAvailable() {
   return (
-    local &&
-    env.DAYFOLIO_LOCAL === "1" &&
-    /^http:\/\/127\.0\.0\.1:\d+$/.test(origin) &&
+    localRecoverySupported() &&
     (await absent(passwordFile)) &&
     (await absent(path.join(root, "book.json")))
   );
 }
-export async function initializeLocalPassword(password: string) {
+export async function initializeLocalPassword(
+  password: string,
+  withRecovery = false,
+) {
   if (!(await localSetupAvailable())) fail(409, "already_initialized");
-  const salt = randomUUID();
-  const key = await localHash(password, salt);
+  const generated = withRecovery ? newRecoveryCode() : undefined;
+  const record = await credentialFor(
+    password,
+    generated ? { recovery: generated.recovery } : {},
+  );
   const temp = passwordFile + "." + randomUUID();
   await fs.mkdir(root, { mode: 0o700, recursive: true });
-  await fs.writeFile(
-    temp,
-    ["scrypt-v1", salt, key.toString("base64url")].join("$"),
-    { mode: 0o600, flag: "wx" },
-  );
+  const file = await fs.open(temp, "wx", 0o600);
   try {
-    // Exclusive link, never replace a password created by another setup request.
+    try {
+      await file.writeFile(encodeLocalCredential(record));
+      await file.sync();
+    } finally {
+      await file.close();
+    }
     if (!(await localSetupAvailable())) fail(409, "already_initialized");
     await fs.link(temp, passwordFile).catch((e) => {
       if (e.code === "EEXIST") fail(409, "already_initialized");
       throw e;
     });
+    if (process.platform !== "win32") {
+      const directory = await fs.open(root, "r");
+      try {
+        await directory.sync();
+      } finally {
+        await directory.close();
+      }
+    }
   } finally {
     await fs.rm(temp, { force: true });
   }
+  return generated?.code;
 }
 async function matchesPassword(password: string) {
-  const saved = (
-    await fs.readFile(passwordFile, "utf8").catch((e) => {
-      if (e.code === "ENOENT") fail(401, "login_failed");
-      throw e;
-    })
-  ).trim();
-  if (!saved.startsWith("scrypt-v1$"))
-    return timingSafeEqual(
-      Buffer.from(hash(password)),
-      Buffer.from(hash(saved)),
-    );
-  const [, salt, digest] = saved.split("$");
-  if (!salt || !digest) return false;
-  const key = await localHash(password, salt),
-    expected = Buffer.from(digest, "base64url");
-  return expected.length === key.length && timingSafeEqual(key, expected);
+  const record = await readLocalCredential();
+  return record ? verifyLocalPassword(record, password) : false;
 }
 export async function login(
   email: string,
@@ -285,19 +367,9 @@ export async function changeAccount(
     fail(400, "same_password");
   if (!client) {
     if (!("password" in change)) return fail(400, "local_only");
-    const temp = passwordFile + "." + randomUUID();
-    const salt = randomUUID();
-    const key = await localHash(change.password, salt);
-    await fs.writeFile(
-      temp,
-      ["scrypt-v1", salt, key.toString("base64url")].join("$"),
-      { mode: 0o600, flag: "wx" },
-    );
-    try {
-      await fs.rename(temp, passwordFile);
-    } finally {
-      await fs.rm(temp, { force: true });
-    }
+    const record = await readLocalCredential();
+    const next = await credentialFor(change.password, record?.metadata ?? {});
+    await replacePrivateFile(passwordFile, encodeLocalCredential(next));
     return false;
   }
   if ("email" in change && change.email.toLowerCase() === email?.toLowerCase())

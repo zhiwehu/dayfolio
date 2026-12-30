@@ -3234,3 +3234,53 @@ dialog.backup-confirm {
     gap: 9px;
   }
 }
+
+/* One-time local recovery remains a small, readable part of account security. */
+.local-recovery-settings {
+  border-top: 1px dashed var(--line);
+  padding-top: 20px;
+  margin-top: 20px;
+}
+.local-recovery-settings h3,
+.local-recovery-secret h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.local-recovery-settings form,
+.local-recovery-secret {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+.local-recovery-settings label {
+  display: grid;
+  gap: 6px;
+}
+.local-recovery-secret {
+  background: var(--wash);
+  border-radius: 18px 15px 20px 16px;
+  padding: 16px;
+}
+.recovery-code {
+  display: block;
+  user-select: all;
+  background: var(--paper);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  padding: 12px;
+  border-radius: 12px;
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+.login .recovery-opt-in {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 13px;
+}
+.login .recovery-opt-in input {
+  width: 18px;
+  height: 18px;
+  flex: none;
+}

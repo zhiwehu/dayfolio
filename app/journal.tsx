@@ -56,6 +56,7 @@ import {
 import Landscape from "./landscape";
 import PageLoad from "./pageload";
 import Recovery from "./recovery";
+import { LocalPasswordRecovery, RecoveryCodePanel } from "./local-recovery";
 const Trends = dynamic(() => import("./trends"), {
   ssr: false,
   loading: () => <PageLoad label="打开趋势" />,
@@ -493,14 +494,55 @@ export function Modal({
     </dialog>
   );
 }
-function Login({ local, needsSetup }: { local: boolean; needsSetup: boolean }) {
+function Login({
+  local,
+  needsSetup,
+  localRecoveryAvailable,
+}: {
+  local: boolean;
+  needsSetup: boolean;
+  localRecoveryAvailable: boolean;
+}) {
   const [busy, setBusy] = state(false);
   const [changed, notify] = state(false);
   const [recover, setRecover] = state(false);
   const [setupError, setSetupError] = state("");
+  const [recoveryCode, setRecoveryCode] = state("");
+  const finish = () => {
+    const next = new URLSearchParams(location.search).get("next");
+    location.replace(
+      next && /^\/(journal|settings|trends)(\/[\d-]+)?$/.test(next)
+        ? next
+        : "/journal",
+    );
+  };
   effect(() => {
     if (new URLSearchParams(location.search).has("changed")) notify(true);
   }, []);
+  if (recoveryCode)
+    return (
+      <div className="login">
+        <div className="paper">
+          <Brand />
+          <RecoveryCodePanel
+            code={recoveryCode}
+            onDone={() => {
+              setRecoveryCode("");
+              finish();
+            }}
+          />
+        </div>
+      </div>
+    );
+  if (recover && localRecoveryAvailable && !needsSetup)
+    return (
+      <div className="login">
+        <LocalPasswordRecovery
+          onBack={() => setRecover(false)}
+          brand={<Brand />}
+        />
+      </div>
+    );
   if (recover && !local)
     return (
       <div className="login">
@@ -523,10 +565,20 @@ function Login({ local, needsSetup }: { local: boolean; needsSetup: boolean }) {
               setBusy(false);
               return;
             }
-            await api(
+            const out = await api(
               needsSetup ? "setup" : "login",
-              needsSetup ? { password: fields.password } : fields,
+              needsSetup
+                ? {
+                    password: fields.password,
+                    create_recovery: fields.create_recovery === "on",
+                  }
+                : fields,
             );
+            if (needsSetup && typeof out.recovery_code === "string") {
+              setRecoveryCode(out.recovery_code);
+              setBusy(false);
+              return;
+            }
           } catch (error) {
             setBusy(false);
             if (needsSetup) {
@@ -540,12 +592,7 @@ function Login({ local, needsSetup }: { local: boolean; needsSetup: boolean }) {
             }
             throw error;
           }
-          const next = new URLSearchParams(location.search).get("next");
-          location.replace(
-            next && /^\/(journal|settings|trends)(\/[\d-]+)?$/.test(next)
-              ? next
-              : "/journal",
-          );
+          finish();
         }}
       >
         <Brand />
@@ -597,11 +644,17 @@ function Login({ local, needsSetup }: { local: boolean; needsSetup: boolean }) {
             {setupError}
           </small>
         )}
+        {needsSetup && localRecoveryAvailable && (
+          <label className="recovery-opt-in">
+            <input type="checkbox" name="create_recovery" />{" "}
+            同时生成找回密码的恢复码（推荐）
+          </label>
+        )}
         <button className="green" disabled={busy}>
           <LockKeyhole />
           {busy ? "正在打开…" : needsSetup ? "设置密码并打开手账" : "登录"}
         </button>
-        {!local && (
+        {!needsSetup && (!local || localRecoveryAvailable) && (
           <button
             type="button"
             className="recovery-link"
@@ -619,6 +672,7 @@ function Login({ local, needsSetup }: { local: boolean; needsSetup: boolean }) {
 }
 export default function Journal({
   local,
+  localRecoveryAvailable,
   login,
   needsSetup,
   route,
@@ -627,6 +681,7 @@ export default function Journal({
 }: {
   demo: boolean;
   local: boolean;
+  localRecoveryAvailable: boolean;
   login: boolean;
   needsSetup: boolean;
   route: string[];
@@ -846,7 +901,11 @@ export default function Journal({
   if (login)
     return (
       <>
-        <Login local={local} needsSetup={needsSetup} />
+        <Login
+          local={local}
+          needsSetup={needsSetup}
+          localRecoveryAvailable={localRecoveryAvailable}
+        />
         {toast}
       </>
     );
