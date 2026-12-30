@@ -41,7 +41,15 @@ test("Store identity has four numeric parts and reserved revision zero", () => {
   assert.match(m, /Language="en-US"/);
   assert.match(m, /Language="zh-CN"/);
   assert.match(m, /AppListEntry="none"/);
-  assert.match(m, /desktop4:Subsystem="console"/);
+  assert.match(
+    m,
+    /<Application Id="Connection"[^>]*desktop4:Subsystem="console"[^>]*desktop4:SupportsMultipleInstances="true"/,
+  );
+  assert.match(m, /<uap5:AppExecutionAlias desktop4:Subsystem="console"/);
+  assert.doesNotMatch(
+    m,
+    /<Application Id="Dayfolio"[^>]*SupportsMultipleInstances/,
+  );
   assert.match(m, /Alias="dayfolio-journal-connect.exe"/);
 });
 test("test identity, version override, and malformed values fail closed", () => {

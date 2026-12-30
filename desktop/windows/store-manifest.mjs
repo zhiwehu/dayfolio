@@ -103,7 +103,7 @@ export function manifest(identity) {
     <uap5:AppExecutionAlias desktop4:Subsystem="windows"><uap5:ExecutionAlias Alias="dayfolio-journal.exe"/></uap5:AppExecutionAlias>
    </uap5:Extension></Extensions>
   </Application>
-  <Application Id="Connection" Executable="connect\\dayfolio-connect.exe" EntryPoint="Windows.FullTrustApplication">
+  <Application Id="Connection" Executable="connect\\dayfolio-connect.exe" EntryPoint="Windows.FullTrustApplication" desktop4:Subsystem="console" desktop4:SupportsMultipleInstances="true">
    <uap:VisualElements DisplayName="Dayfolio connection helper" Description="Owner-approved local assistant connection" Square150x150Logo="Assets\\Square150x150Logo.png" Square44x44Logo="Assets\\Square44x44Logo.png" BackgroundColor="transparent" AppListEntry="none"/>
    <Extensions><uap5:Extension Category="windows.appExecutionAlias">
     <uap5:AppExecutionAlias desktop4:Subsystem="console"><uap5:ExecutionAlias Alias="dayfolio-journal-connect.exe"/></uap5:AppExecutionAlias>
