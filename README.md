@@ -126,7 +126,7 @@ Developers can connect through an OpenAI-independent [agent skill](skills/dayfol
 
 ## Backup, restore, and privacy
 
-In Settings, choose **下载手账** (Download journal):
+In Settings, choose **数据与备份** (Data & backup), then **下载手账** (Download journal):
 
 - **Full backup:** A checksummed ZIP contains journal data, revisions, goals, original media, thumbnails and comics. Browser transfers are limited to 128 MiB; larger archives can use the documented CLI tools.
 - **Restore a complete backup:** In a local desktop or Docker journal, choose **导入完整手账** and select a ZIP for automatic validation. Choose Restore for an empty journal, or Replace current journal for a non-empty local journal. Review the confirmation dialog and enter the current password only at that final step. The entire target journal is replaced, not merged; existing assistant grants are revoked and must reconnect. A verified private recovery ZIP of the old journal is saved locally before replacement (each archive must fit the 128 MiB limit). Download it from the import panel; retain it securely. Login passwords and source grants are never imported. Hosted destination restore and merging are not implemented.

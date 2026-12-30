@@ -225,7 +225,7 @@ test("owner-only browser ZIP restore, exact attachments and nonempty protection"
           url: origin,
         },
       ]);
-      await page.goto(origin + "/settings");
+      await page.goto(origin + "/settings#data");
       const panel = page.locator(".backup-import");
       await panel.getByText("导入完整手账").click();
       const input = panel.locator('input[type="file"]');
@@ -468,7 +468,7 @@ test("owner-only browser ZIP restore, exact attachments and nonempty protection"
           url: origin,
         },
       ]);
-      await page.goto(origin + "/settings");
+      await page.goto(origin + "/settings#data");
       const panel = page.locator(".backup-import");
       await panel.getByText("导入完整手账").click();
       await panel.locator('input[type="file"]').setInputFiles({
@@ -644,7 +644,7 @@ test("owner-only browser ZIP restore, exact attachments and nonempty protection"
           url: origin,
         },
       ]);
-      await page.goto(origin + "/settings");
+      await page.goto(origin + "/settings#data");
       const panel = page.locator(".backup-import");
       await panel.getByText("导入完整手账").click();
       const old = panel.locator(".backup-recoveries");

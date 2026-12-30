@@ -3014,3 +3014,204 @@ dialog.backup-confirm {
     max-height: 50vh;
   }
 }
+
+/* Settings is an index on phones and a two-column notebook on wider screens. */
+.settings-page {
+  padding-top: clamp(18px, 3vw, 40px);
+  padding-bottom: 36px;
+}
+.settings-page .settings-mast {
+  margin: 0 0 20px;
+  align-items: flex-start;
+}
+.settings-mast h1 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.settings-mast p {
+  color: var(--dim);
+  font-size: 14px;
+  margin: 7px 0 0;
+}
+.settings-layout {
+  display: grid;
+  gap: 24px;
+  min-width: 0;
+}
+.settings-menu,
+.settings-panel {
+  min-width: 0;
+}
+.settings-menu nav {
+  position: static;
+  transform: none;
+  height: auto;
+  display: grid;
+  gap: 10px;
+  background: none;
+  padding: 0;
+  border: 0;
+  width: auto;
+}
+.settings-category {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) 18px;
+  gap: 12px;
+  text-decoration: none;
+  color: var(--ink);
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 18px 15px 20px 16px;
+  box-shadow: 0 3px 0 var(--wash);
+  min-height: 76px;
+  padding: 12px 14px;
+  align-items: center;
+}
+.settings-category:hover,
+.settings-category[aria-current="page"] {
+  border-color: var(--green);
+  background: var(--wash);
+}
+.settings-category strong,
+.settings-category small {
+  display: block;
+  line-height: 1.4;
+}
+.settings-category strong {
+  font-size: 17px;
+}
+.settings-category small {
+  font-size: 12px;
+  color: var(--dim);
+  margin-top: 4px;
+}
+.settings-category-icon {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 14px 11px 15px 12px;
+  color: var(--green);
+  background: var(--wash);
+}
+.settings-category:nth-child(2n) .settings-category-icon {
+  color: var(--ink);
+  background: var(--highlight);
+}
+.settings-category-icon svg {
+  width: 23px;
+  height: 23px;
+}
+.settings-chevron {
+  width: 18px;
+  color: var(--dim);
+}
+.settings-about {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 22px 4px 0;
+  align-items: center;
+  color: var(--dim);
+  font-size: 12px;
+}
+.settings-about .github-link {
+  background: transparent;
+  border: 0;
+  padding: 4px;
+  font-size: 12px;
+}
+.settings-panel {
+  display: grid;
+  align-content: start;
+  gap: 14px;
+}
+.settings-panel > .paper,
+.settings-panel > .target-sheet {
+  margin: 0;
+  min-width: 0;
+  width: 100%;
+}
+.settings-panel-title {
+  margin: 0 0 2px;
+  font-size: clamp(21px, 3vw, 26px);
+}
+.settings-panel .settings-appearance .inks {
+  margin: 0;
+}
+.settings-character-empty p,
+.settings-storage {
+  color: var(--dim);
+  margin: 5px 0;
+  line-height: 1.6;
+  font-size: 14px;
+}
+.settings-back {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  gap: 4px;
+  color: var(--green);
+  font-size: 14px;
+  font-weight: 650;
+  padding: 0 6px 0 0;
+  text-decoration: none;
+}
+.settings-back svg {
+  width: 18px;
+}
+.settings-category:focus-visible,
+.settings-back:focus-visible,
+.settings-panel-title:focus-visible {
+  outline: 2px solid var(--green);
+  outline-offset: 3px;
+}
+.settings-page .signout {
+  margin: 8px 0 0;
+  justify-self: start;
+}
+@media (min-width: 880px) {
+  .settings-layout {
+    grid-template-columns: minmax(240px, 290px) minmax(0, 1fr);
+    gap: clamp(24px, 4vw, 48px);
+    align-items: start;
+  }
+  .settings-back {
+    display: none;
+  }
+  .settings-category {
+    min-height: 72px;
+  }
+}
+@media (max-width: 879px) {
+  .settings-detail .settings-menu {
+    display: none;
+  }
+  .settings-detail .settings-mast {
+    padding-bottom: 12px;
+    margin-bottom: 14px;
+  }
+  .settings-detail .settings-mast h1 {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .settings-detail .settings-mast p {
+    display: none;
+  }
+}
+@media (min-width: 880px) and (max-width: 1120px) {
+  .settings-panel .target-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 380px) {
+  .settings-category {
+    padding: 10px 11px;
+    gap: 9px;
+  }
+}
