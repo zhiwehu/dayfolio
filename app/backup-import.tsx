@@ -25,6 +25,10 @@ type Preview = Counts & {
   can_restore: boolean;
   destination: string;
   current: Counts & { connections: number };
+  already_restored?: boolean;
+  restored_at?: number;
+  restore_pending?: boolean;
+  cancel_after?: number;
 };
 type Selection = {
   file: File;
@@ -35,8 +39,18 @@ type Selection = {
 type Recovery = { id: string; created_at: string; bytes: number };
 type Action =
   | { kind: "import"; file: File; preview: Preview }
-  | { kind: "download"; recovery: Recovery };
+  | { kind: "download"; recovery: Recovery }
+  | { kind: "cancel-hosted"; file: File };
 const limit = 128 * 1024 * 1024;
+const hostedLimit = 3 * 1024 * 1024;
+function newRestoreTicket() {
+  return btoa(
+    String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))),
+  )
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/, "");
+}
 function size(bytes: number) {
   if (bytes < 1024) return bytes + " B";
   if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + " KB";
@@ -72,6 +86,10 @@ function friendlyError(status: number, code: string) {
   if (code === "restore_recovery_failed")
     return "无法创建可恢复的旧手账备份（文件损坏或超过 128 MB），因此没有替换。";
   if (code === "restore_ticket") return "确认已过期，请重新输入密码。";
+  if (code === "hosted_restore_pending")
+    return "前一次导入尚未完成或正在等待安全清理。请核对备份或稍后清理。";
+  if (code === "hosted_restore_size")
+    return "线上单次恢复仅支持 3 MiB 以内、最多 64 个附件文件的完整 ZIP；更大备份请用电脑端或 Docker。";
   if (status === 413)
     return "备份超过 128 MB，请选择较小的完整备份或使用电脑端备份工具。";
   if (status === 422)
@@ -179,7 +197,8 @@ export default function BackupImport({
     setMessage("");
     setSelection({ file, phase: "checking" });
     try {
-      if (file.size > limit) throw new RequestError(413, "size");
+      if (file.size > (local ? limit : hostedLimit))
+        throw new RequestError(413, local ? "size" : "hosted_restore_size");
       if (!file.size) throw new RequestError(422, "restore_integrity");
       const preview = await request(
         "import-preview",
@@ -226,6 +245,20 @@ export default function BackupImport({
     setDialogError("");
     let restoreStarted = false;
     try {
+      if (current.kind === "cancel-hosted") {
+        await request(
+          "import-cancel",
+          JSON.stringify({ password, confirm: true }),
+          jsonHeaders,
+        );
+        password = "";
+        if (mounted.current) {
+          setAction(undefined);
+          clearSelection();
+          setMessage("未完成导入的专用临时文件已核对清理；可重新选择备份。");
+        }
+        return;
+      }
       if (current.kind === "download") {
         const response = await fetch("/api/v1/backup/import-recovery", {
           method: "POST",
@@ -258,13 +291,16 @@ export default function BackupImport({
         return;
       }
       const { preview, file } = current,
-        overwrite = !preview.can_restore;
-      const { ticket } = await request(
+        overwrite = local && !preview.can_restore;
+      if (!local && !preview.can_restore)
+        throw new RequestError(409, "restore_not_empty");
+      const authorization = await request(
         "import-authorize",
         JSON.stringify({
           sha256: preview.sha256,
           password,
           confirm: true,
+          ...(!local ? { ticket: newRestoreTicket() } : {}),
           ...(overwrite
             ? { overwrite: true, destination: preview.destination }
             : {}),
@@ -272,11 +308,25 @@ export default function BackupImport({
         jsonHeaders,
       );
       password = "";
+      if (authorization.already_restored) {
+        clearSelection();
+        setAction(undefined);
+        setMessage(
+          "这份备份已于此前恢复。当前手账可能已有后续记录，不会重复导入。",
+        );
+        await refresh().catch(() => undefined);
+        return;
+      }
+      const ticket = authorization.ticket;
+      if (typeof ticket !== "string" || !ticket)
+        throw Error("restore authorization unconfirmed");
       restoreStarted = true;
-      await request("import-restore", file, {
+      const receipt = await request("import-restore", file, {
         ...zipHeaders,
         "X-Dayfolio-Import-Ticket": ticket,
       });
+      if (!local && (receipt.ok !== true || receipt.sha256 !== preview.sha256))
+        throw Error("restore receipt unconfirmed");
       if (!mounted.current) return;
       clearSelection();
       setAction(undefined);
@@ -308,7 +358,11 @@ export default function BackupImport({
         // must inspect current data and recovery copy, not repeat overwrite.
         clearSelection();
         setAction(undefined);
-        setMessage("未能确认结果，请先刷新手账核对，不要直接重复替换。");
+        setMessage(
+          local
+            ? "未能确认结果，请先刷新手账核对，不要直接重复替换。"
+            : "未能确认结果。请重新选择同一 ZIP 核对恢复回执；不要更换备份或重复新建记录。",
+        );
         void listRecoveries();
       } else {
         setDialogError(
@@ -323,13 +377,16 @@ export default function BackupImport({
   }
 
   const preview = selection?.phase === "ready" ? selection.preview : undefined;
-  const replacing = action?.kind === "import" && !action.preview.can_restore;
+  const replacing =
+    local && action?.kind === "import" && !action.preview.can_restore;
   const title =
     action?.kind === "download"
       ? "下载旧手账"
-      : replacing
-        ? "替换当前手账？"
-        : "恢复完整手账？";
+      : action?.kind === "cancel-hosted"
+        ? "清理未完成的导入？"
+        : replacing
+          ? "替换当前手账？"
+          : "恢复完整手账？";
   return (
     <details
       className="download-options backup-import"
@@ -340,13 +397,13 @@ export default function BackupImport({
       <summary>
         <FolderUp aria-hidden="true" /> 导入完整手账
       </summary>
-      {!local ? (
-        <small>
-          线上备份可恢复到本地客户端或 Docker。线上手账不支持直接导入。
-        </small>
-      ) : (
+      {
         <div className="backup-import-body">
-          <small>选择完整 ZIP 备份，自动校验后就可以恢复。</small>
+          <small>
+            {local
+              ? "选择完整 ZIP 备份，自动校验后就可以恢复。"
+              : "线上只可恢复到完全空白的手账。不支持覆盖；完整 ZIP 不超过 3 MiB（最多 64 个附件文件，含缩略图）。更大备份请使用本地客户端或 Docker。"}
+          </small>
           <input
             ref={input}
             type="file"
@@ -418,20 +475,52 @@ export default function BackupImport({
                 </strong>
                 <div>{dates(preview)}</div>
                 <small>{counts(preview)}</small>
-                {!preview.can_restore && (
-                  <small>当前手账已有资料，选择替换前会请你确认。</small>
+                {preview.already_restored && (
+                  <small>此备份已恢复过，不会重复导入。</small>
+                )}
+                {!preview.can_restore && !preview.already_restored && (
+                  <small>
+                    {local
+                      ? "当前手账已有资料，选择替换前会请你确认。"
+                      : "线上手账并非完全空白，或已有未完成导入。不支持替换。"}
+                  </small>
+                )}
+                {!local && preview.restore_pending && (
+                  <small>
+                    有未完成的导入。可在有效期内用同一 ZIP
+                    及密码继续。过期后等待安全清理时间，再清理。
+                  </small>
                 )}
               </section>
-              <button
-                type="button"
-                className="green"
-                disabled={busy}
-                onClick={() =>
-                  openAction({ kind: "import", file: selection!.file, preview })
-                }
-              >
-                {preview.can_restore ? "恢复手账" : "替换当前手账"}
-              </button>
+              {(local ||
+                (preview.can_restore && !preview.already_restored)) && (
+                <button
+                  type="button"
+                  className="green"
+                  disabled={busy}
+                  onClick={() =>
+                    openAction({
+                      kind: "import",
+                      file: selection!.file,
+                      preview,
+                    })
+                  }
+                >
+                  {preview.can_restore ? "恢复手账" : "替换当前手账"}
+                </button>
+              )}
+              {!local && preview.restore_pending && (
+                <button
+                  type="button"
+                  className="backup-retry"
+                  disabled={busy}
+                  onClick={() =>
+                    openAction({ kind: "cancel-hosted", file: selection!.file })
+                  }
+                >
+                  清理过期未完成导入
+                </button>
+              )}
             </>
           )}
           {message && <small role="status">{message}</small>}
@@ -508,6 +597,10 @@ export default function BackupImport({
                         : "恢复完整手账，不改变当前登录密码。"}
                     </p>
                   </>
+                ) : action.kind === "cancel-hosted" ? (
+                  <p>
+                    仅清理这次过期导入的专用临时文件；不删除已存在的手账或已恢复记录。若尚未到安全清理时间，将不会执行。
+                  </p>
                 ) : (
                   <p>
                     {recoveryDate(action.recovery)} ·{" "}
@@ -560,7 +653,7 @@ export default function BackupImport({
             )}
           </dialog>
         </div>
-      )}
+      }
     </details>
   );
 }
