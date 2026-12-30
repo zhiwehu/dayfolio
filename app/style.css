@@ -1299,3 +1299,28 @@ body {
   display: block;
   margin-top: 8px;
 }
+
+/* Network recovery is a small paper note, not a new page. */
+.day-read-notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 12px 0;
+  padding: 5px 12px;
+  border-inline-start: 2px solid var(--line);
+  background: color-mix(in srgb, var(--ink) 5%, transparent);
+  border-radius: 0 8px 8px 0;
+  font-size: 13px;
+}
+.day-read-notice p {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.day-read-notice button {
+  flex: none;
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
