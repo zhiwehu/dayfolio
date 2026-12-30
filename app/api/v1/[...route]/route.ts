@@ -26,6 +26,12 @@ import {
   stageHostedRestore,
   cancelHostedRestore,
 } from "../../../../lib/hosted-restore.mjs";
+import {
+  prepareLocalBackup,
+  downloadCookieName,
+  downloadCookiePath,
+  downloadCookieMaxAge,
+} from "../../../../lib/local-backup-download";
 import { randomBytes, randomUUID as uuid } from "node:crypto";
 import sharp from "sharp";
 import { z } from "zod";
@@ -147,8 +153,18 @@ async function handle(r: NextRequest) {
       fail(404, "route");
     if (importing && (bearer || r.headers.get("origin") !== origin))
       fail(403, "owner_only");
+    const localDownload = path === "backup/download-prepare";
+    if (localDownload && (!local || !post)) fail(404, "route");
+    if (
+      localDownload &&
+      (bearer ||
+        r.headers.get("origin") !== origin ||
+        r.headers.get("sec-fetch-site") === "cross-site")
+    )
+      fail(403, "owner_only");
     const sensitive =
       importing ||
+      localDownload ||
       path === "backup/full" ||
       p === "account" ||
       p === "password-recovery" ||
@@ -435,6 +451,7 @@ async function handle(r: NextRequest) {
     const write =
       !get &&
       path !== "backup/full" &&
+      !localDownload &&
       path !== "pairing/status" &&
       path !== "backup/import-authorize" &&
       path !== "backup/import-preview" &&
@@ -777,6 +794,25 @@ async function handle(r: NextRequest) {
           for (const name of created) await remove(name).catch(() => {});
           throw err;
         }
+      }
+      if (path === "backup/download-prepare") {
+        await confirm();
+        const { operation, ...metadata } = await prepareLocalBackup(
+          b,
+          hash(cookie),
+          r.signal,
+        );
+        const response = json(metadata);
+        // A short-lived, path-scoped HttpOnly cookie is never exposed to frontend
+        // JS or a URL. The native endpoint also requires the same owner session.
+        response.cookies.set(downloadCookieName, operation, {
+          httpOnly: true,
+          sameSite: "strict",
+          secure: false,
+          path: downloadCookiePath,
+          maxAge: downloadCookieMaxAge,
+        });
+        return response;
       }
       if (post && path === "backup/full") {
         await confirm();

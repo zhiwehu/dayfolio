@@ -32,7 +32,11 @@ export default function FullBackup({ local }: { local: boolean }) {
           data = new FormData(form);
         setBusy(true);
         setProgress(0);
-        setMessage("正在核对所有者身份…");
+        setMessage(
+          local
+            ? "正在验证身份并逐个校验附件，大容量手账可能需要几分钟…"
+            : "正在核对所有者身份…",
+        );
         let credential = {
           email: String(data.get("email") || ""),
           password: String(data.get("password") || ""),
@@ -40,13 +44,16 @@ export default function FullBackup({ local }: { local: boolean }) {
         };
         form.reset();
         try {
-          const r = await fetch("/api/v1/backup/full", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(credential),
-            cache: "no-store",
-            credentials: "same-origin",
-          });
+          const r = await fetch(
+            local ? "/api/v1/backup/download-prepare" : "/api/v1/backup/full",
+            {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify(credential),
+              cache: "no-store",
+              credentials: "same-origin",
+            },
+          );
           credential.password = "";
           if (!r.ok)
             throw Error(
@@ -55,10 +62,40 @@ export default function FullBackup({ local }: { local: boolean }) {
                 : r.status === 403
                   ? "仅所有者可以完整备份。"
                   : r.status === 422
-                    ? "存在缺失附件，无法生成完整备份。"
-                    : "备份暂时不可用，请稍后重试。",
+                    ? local
+                      ? "附件缺失或校验失败，未生成备份。"
+                      : "存在缺失附件，无法生成完整备份。"
+                    : local && r.status === 413
+                      ? "手账超出网页备份限制，请使用开发者指南中的大容量备份工具。"
+                      : local && r.status === 409
+                        ? "有备份正在进行，或磁盘空间不足，请稍后重试。"
+                        : "备份暂时不可用，请稍后重试。",
             );
           const manifest = await r.json();
+          if (local) {
+            if (!Number.isSafeInteger(manifest.bytes) || manifest.bytes <= 0)
+              throw Error("备份清单无效。");
+            // Native browser download; authorization is an HttpOnly one-use cookie,
+            // scoped to the exact same-origin endpoint, not a token in JS or URL.
+            const download = document.createElement("a");
+            download.href = "/api/local-backup-download";
+            download.download = "";
+            download.hidden = true;
+            document.body.append(download);
+            download.click();
+            setTimeout(() => download.remove(), 30000);
+            setProgress(1);
+            setMessage(
+              "已核对完整备份并发起浏览器下载，请在下载列表确认完成。" +
+                (manifest.pending_media
+                  ? " 另有 " + manifest.pending_media + " 个未完成上传未纳入。"
+                  : "") +
+                (manifest.bytes > MAX_BROWSER_BYTES
+                  ? " 此大容量 ZIP 暂需按开发者指南恢复。"
+                  : ""),
+            );
+            return;
+          }
           if (
             manifest.schema_version !== 1 ||
             manifest.book.tokens.length ||
@@ -194,7 +231,13 @@ export default function FullBackup({ local }: { local: boolean }) {
       <button disabled={busy} className="green">
         {busy ? "正在备份…" : "下载完整手账"}
       </button>
-      {busy && <progress aria-label="完整备份进度" value={progress} max={1} />}
+      {busy && (
+        <progress
+          aria-label="完整备份进度"
+          value={local ? undefined : progress}
+          max={1}
+        />
+      )}
       {message && <p role="status">{message}</p>}
     </form>
   );
