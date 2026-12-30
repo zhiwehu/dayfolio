@@ -1,46 +1,21 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { setTimeout as wait } from "node:timers/promises";
+import { startFixtureServer } from "./local-server-fixture.mjs";
 import { chromium } from "playwright";
 
 test("cloud login recovery UI validates and never persists credentials", async (t) => {
-  const port = String(40000 + Math.floor(Math.random() * 10000));
-  const origin = "http://127.0.0.1:" + port;
-  const child = spawn(
-    process.execPath,
-    ["node_modules/next/dist/bin/next", "start", "-H", "127.0.0.1", "-p", port],
-    {
-      // Synthetic cloud login page only. No database, cloud key, network auth or real user.
-      env: {
-        ...process.env,
-        DAYFOLIO_LOCAL: "0",
-        DATABASE_URL: "",
-        OWNER_AUTH_USER_ID: randomUUID(),
-        APP_ORIGIN: origin,
-        NEXT_PUBLIC_SUPABASE_URL: "https://example.invalid",
-        NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "synthetic",
-        NEXT_TELEMETRY_DISABLED: "1",
-      },
-      stdio: "ignore",
+  // Synthetic cloud login page only. No database, cloud key, network auth or real user.
+  const fixture = await startFixtureServer({
+    local: false,
+    ownerAuthUserId: randomUUID(),
+    env: {
+      NEXT_PUBLIC_SUPABASE_URL: "https://example.invalid",
+      NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "synthetic",
     },
-  );
-  t.after(() => child.kill("SIGTERM"));
-  let ready = false;
-  for (let i = 0; i < 100; i++) {
-    if (
-      await fetch(origin + "/api/v1/health")
-        .then((r) => r.ok)
-        .catch(() => false)
-    ) {
-      ready = true;
-      break;
-    }
-    if (child.exitCode !== null) throw Error("start failed");
-    await wait(150);
-  }
-  assert(ready);
+  });
+  t.after(() => fixture.close());
+  const { origin } = fixture;
   const setup = await fetch(origin + "/api/v1/setup", {
     method: "POST",
     headers: { origin, "Content-Type": "application/json" },

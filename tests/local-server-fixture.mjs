@@ -36,6 +36,7 @@ async function stopChild(child) {
 export async function startFixtureServer({
   home = "",
   local = true,
+  ownerAuthUserId = "",
   env = {},
   portForAttempt = fixturePort,
 } = {}) {
@@ -66,7 +67,7 @@ export async function startFixtureServer({
             ? {
                 DAYFOLIO_LOCAL: "0",
                 DATABASE_URL: "",
-                OWNER_AUTH_USER_ID: "",
+                OWNER_AUTH_USER_ID: ownerAuthUserId,
                 APP_ORIGIN: origin,
                 NODE_ENV: "production",
                 NEXT_TELEMETRY_DISABLED: "1",
