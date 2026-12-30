@@ -1593,22 +1593,33 @@ test("isolated local production server", async (t) => {
           await page.evaluate(() => document.documentElement.scrollWidth),
           320,
         );
-        // A failed media download must not emit a partial archive.
+        // The local browser backup now stages originals server-side.
+        // Inject a real missing original in this isolated synthetic journal;
+        // the UI must never start a download or mutate ledger data.
         let downloads = 0;
         const onDownload = () => downloads++;
         page.on("download", onDownload);
-        await page.route("**/api/v1/media/*/access*", (route) =>
-          route.fulfill({ status: 503, body: "unavailable" }),
-        );
-        await backup.getByLabel("备份密码").fill(password);
-        await backup.getByRole("button", { name: "下载完整手账" }).click();
-        await backup
-          .getByRole("status")
-          .filter({ hasText: "未保存不完整的备份" })
-          .waitFor();
-        assert.equal(downloads, 0);
-        await page.unroute("**/api/v1/media/*/access*");
-        page.off("download", onDownload);
+        const missing = manifest.media.find((m) => m.ready);
+        const originalPath = join(dir, missing.id);
+        const originalBytes = await readFile(originalPath);
+        const ledgerBefore = await readFile(join(dir, "book.json"));
+        await rm(originalPath);
+        try {
+          await backup.getByLabel("备份密码").fill(password);
+          await backup.getByRole("button", { name: "下载完整手账" }).click();
+          await backup
+            .getByRole("status")
+            .filter({ hasText: "附件缺失或校验失败，未生成备份" })
+            .waitFor();
+          assert.equal(downloads, 0);
+          assert.deepEqual(
+            await readFile(join(dir, "book.json")),
+            ledgerBefore,
+          );
+        } finally {
+          await writeFile(originalPath, originalBytes, { mode: 0o600 });
+          page.off("download", onDownload);
+        }
         await page.getByText("趋势", { exact: true }).click();
         await page.locator(".charts").waitFor();
         assert.equal(await page.locator(".sync").count(), 0);
