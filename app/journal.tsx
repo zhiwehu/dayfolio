@@ -53,6 +53,7 @@ import {
   date,
   blank,
 } from "../lib/model";
+import { possibleDuplicateIds } from "../lib/possible-duplicates";
 import Landscape from "./landscape";
 import PageLoad from "./pageload";
 import Recovery from "./recovery";
@@ -903,6 +904,8 @@ export default function Journal({
         {toast}
       </>
     );
+  const duplicateHints =
+    page === "journal" ? possibleDuplicateIds(events) : new Set<string>();
   const prev = a.dates.filter((s: string) => s < d).at(-1),
     next = a.dates.find((s: string) => s > d);
   const weekday = new Date(d).getUTCDay();
@@ -1297,6 +1300,20 @@ export default function Journal({
                           {rows.length} 个片段
                         </small>
                       </h2>
+                      {duplicateHints.size > 0 && (
+                        <div
+                          className="duplicate-note"
+                          aria-label="相近记录提醒"
+                        >
+                          <Feather aria-hidden="true" />
+                          <p>
+                            <strong>有 {duplicateHints.size} 条相近记录</strong>
+                            <span>
+                              不同助手记录的时间和数值相近，可能是重复记录，也可能分别发生。全部保留，仍按原记录统计。
+                            </span>
+                          </p>
+                        </div>
+                      )}
                       {rows.map(({ id, items, images, occurred_at: t }, i) => {
                         const e = items[0];
                         const selected = items.some((x) =>
@@ -1350,6 +1367,13 @@ export default function Journal({
                                       ),
                                     ].join("　")}
                                   </small>
+                                )}
+                                {items.some((x) =>
+                                  duplicateHints.has(x.id),
+                                ) && (
+                                  <span className="duplicate-tag">
+                                    可能重复
+                                  </span>
                                 )}
                                 {items
                                   .filter((x) => x.kind === "sleep")

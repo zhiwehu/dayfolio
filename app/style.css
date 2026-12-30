@@ -1324,3 +1324,43 @@ body {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
+
+/* A quiet margin note, not an error or a deduction from the day. */
+.duplicate-note {
+  display: flex;
+  gap: 9px;
+  align-items: flex-start;
+  padding: 10px 13px;
+  margin: 8px 0 14px;
+  background: color-mix(in srgb, var(--ink) 5%, transparent);
+  border-inline-start: 2px solid var(--line);
+  border-radius: 0 8px 8px 0;
+  font-size: 13px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.duplicate-note > svg {
+  width: 15px;
+  height: 15px;
+  margin-top: 4px;
+  flex: none;
+  color: var(--ink);
+}
+.duplicate-note p {
+  margin: 0;
+  min-width: 0;
+}
+.duplicate-note span {
+  display: block;
+  margin-top: 3px;
+}
+.duplicate-tag {
+  display: inline-block;
+  padding: 1px 7px;
+  margin-top: 5px;
+  border: 1px dashed var(--line);
+  border-radius: 9px;
+  color: var(--ink);
+  font-size: 11px;
+  line-height: 1.5;
+}
