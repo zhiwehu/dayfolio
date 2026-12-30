@@ -207,29 +207,78 @@ function ComicArtwork({
   mediaId: string;
   onOpen: () => void;
 }) {
-  const [status, setStatus] = state<"loading" | "ready" | "error">("loading");
+  const [preview, setPreview] = state<"loading" | "ready" | "error">("loading");
+  const [original, setOriginal] = state<"idle" | "loading" | "ready" | "error">(
+    "idle",
+  );
+  const previewImage = useRef<HTMLImageElement>(null);
   const imageUrl = src(mediaId);
+  // The existing 480px thumbnail is an authenticated, same-origin preview of
+  // the exact artwork. Show it first, then load the original only if the
+  // contained image needs more physical pixels. Never crop or change panels.
+  effect(() => {
+    if (preview === "error") {
+      setOriginal((old) => (old === "idle" ? "loading" : old));
+      return;
+    }
+    if (preview !== "ready" || original !== "idle") return;
+    const image = previewImage.current;
+    if (!image) return;
+    const update = () => {
+      const { width, height } = image.getBoundingClientRect();
+      if (!width || !height || !image.naturalWidth || !image.naturalHeight)
+        return;
+      const scale =
+        Math.min(width / image.naturalWidth, height / image.naturalHeight) *
+        (window.devicePixelRatio || 1);
+      if (scale > 1) setOriginal((old) => (old === "idle" ? "loading" : old));
+    };
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(image);
+    window.addEventListener("resize", update);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", update);
+    };
+  }, [preview, original]);
+  const visible = preview === "ready" || original === "ready";
+  const failed = preview === "error" && original === "error";
   return (
     <button aria-label="放大漫画" className="art comic-art" onClick={onOpen}>
-      {status !== "ready" && (
+      {!visible && (
         <span className="comic-loading" role="status">
           <PawPrint aria-hidden="true" />
-          {status === "error" ? "漫画暂时无法加载" : "漫画正在加载…"}
+          {failed ? "漫画暂时无法加载" : "漫画正在加载…"}
         </span>
       )}
-      <img
-        fetchPriority="high"
-        alt="今日漫画"
-        src={imageUrl}
-        srcSet={imageUrl + "?thumb 480w, " + imageUrl + " 1440w"}
-        sizes="(max-width: 700px) 95vw, 720px"
-        ref={(element) => {
-          if (element?.complete && element.naturalWidth) setStatus("ready");
-        }}
-        onLoad={() => setStatus("ready")}
-        onError={() => setStatus("error")}
-        className={status === "ready" ? "loaded" : ""}
-      />
+      {original !== "ready" && (
+        <img
+          fetchPriority="high"
+          alt="今日漫画"
+          src={imageUrl + "?thumb"}
+          ref={(element) => {
+            previewImage.current = element;
+            if (element?.complete && element.naturalWidth) setPreview("ready");
+          }}
+          onLoad={() => setPreview("ready")}
+          onError={() => setPreview("error")}
+          className={preview === "ready" ? "loaded" : ""}
+        />
+      )}
+      {(original === "loading" || original === "ready") && (
+        <img
+          alt={original === "ready" ? "今日漫画" : ""}
+          aria-hidden={original !== "ready"}
+          src={imageUrl}
+          ref={(element) => {
+            if (element?.complete && element.naturalWidth) setOriginal("ready");
+          }}
+          onLoad={() => setOriginal("ready")}
+          onError={() => setOriginal("error")}
+          className={original === "ready" ? "loaded" : ""}
+        />
+      )}
       <Expand />
     </button>
   );

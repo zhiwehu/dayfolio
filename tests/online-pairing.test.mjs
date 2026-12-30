@@ -95,8 +95,9 @@ globalThis.fetch = async (url, opts) => {
 };
 `,
   );
-  const port = String(58000 + Math.floor(Math.random() * 5000)),
-    base = "http://127.0.0.1:" + port;
+  // Let the OS bind an available port atomically. Random high ports can collide
+  // with concurrent tests or an ephemeral socket, including after a restart.
+  let base = "";
   // The browser sees the same, actual HTTPS origin as the route guards. Use a
   // disposable certificate and loopback-only proxy rather than rewriting the
   // browser's protected Origin/Fetch-Metadata headers in Playwright.
@@ -129,6 +130,11 @@ globalThis.fetch = async (url, opts) => {
     proxy = createServer(
       { key: await readFile(key), cert: await readFile(cert) },
       (req, res) => {
+        if (!base) {
+          res.writeHead(502);
+          res.end();
+          return;
+        }
         const upstream = httpRequest(
           base + req.url,
           {
@@ -156,7 +162,8 @@ globalThis.fetch = async (url, opts) => {
   }
   let child;
   const launch = async () => {
-    child = spawn(
+    base = "";
+    const launched = (child = spawn(
       process.execPath,
       [
         "node_modules/next/dist/bin/next",
@@ -164,7 +171,7 @@ globalThis.fetch = async (url, opts) => {
         "-H",
         "127.0.0.1",
         "-p",
-        port,
+        "0",
       ],
       {
         env: {
@@ -180,15 +187,25 @@ globalThis.fetch = async (url, opts) => {
           NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "synthetic",
           NEXT_TELEMETRY_DISABLED: "1",
         },
-        stdio: "inherit",
+        stdio: ["ignore", "pipe", "inherit"],
       },
-    );
+    ));
+    let output = "";
+    launched.stdout.on("data", (chunk) => {
+      process.stdout.write(chunk);
+      if (child !== launched || base) return;
+      output += chunk.toString();
+      const address = output.match(/http:\/\/127\.0\.0\.1:(\d+)(?=\s|\x1b)/);
+      if (address && Number(address[1]) > 0)
+        base = "http://127.0.0.1:" + address[1];
+    });
     for (let i = 0; i < 100; i++) {
-      if (child.exitCode !== null) throw Error("start failed");
+      if (launched.exitCode !== null) throw Error("start failed");
       if (
-        await fetch(base + "/api/v1/health")
+        base &&
+        (await fetch(base + "/api/v1/health")
           .then((r) => r.ok)
-          .catch(() => false)
+          .catch(() => false))
       )
         return;
       await wait(150);
