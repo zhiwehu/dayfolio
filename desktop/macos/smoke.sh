@@ -9,6 +9,7 @@ node="$resources/bin/node"
 helper="$resources/bin/dayfolio-connect"
 # Exercise the same NSImage loader as the status-bar button on the signed app.
 "$app/Contents/MacOS/Dayfolio" --check-menu-icon
+"$app/Contents/MacOS/Dayfolio" --check-release-menu
 # Check the actual bundled package/lock and generated plist, not just
 # the source commit metadata; exact version/build must survive packaging.
 metadata="$("$node" --input-type=module - "$resources/app" <<'JS'

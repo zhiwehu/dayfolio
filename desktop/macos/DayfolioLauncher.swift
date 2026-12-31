@@ -12,6 +12,24 @@ final class DayfolioLauncher: NSObject, NSApplicationDelegate {
     private var outputBuffer = Data()
     private var localURL: URL?
     private var quitting = false
+    private static let releasesURL = URL(string: "https://github.com/zhiwehu/dayfolio/releases")!
+    // Only called in response to the menu action; no background version check.
+    private var releaseOpener: (URL) -> Bool = { NSWorkspace.shared.open($0) }
+
+    private func releaseMenuItem() -> NSMenuItem {
+        let item = NSMenuItem(title: "查看正式版本…", action: #selector(DayfolioLauncher.openReleases), keyEquivalent: "")
+        item.target = self
+        return item
+    }
+
+    @objc private func openReleases() {
+        if !releaseOpener(Self.releasesURL) {
+            let alert = NSAlert()
+            alert.messageText = "暂时无法打开浏览器"
+            alert.informativeText = "请在浏览器打开 Dayfolio 的 GitHub Releases 页面查看正式版本。"
+            alert.runModal()
+        }
+    }
 
     private static func menuCat() -> NSImage? {
         guard let resource = Bundle.main.resourceURL?.appendingPathComponent("DayfolioMenuCat.png"),
@@ -33,6 +51,20 @@ final class DayfolioLauncher: NSObject, NSApplicationDelegate {
                 exit(1)
             }
             print("PASS: bundled full-color Dayfolio cat menu icon, 18pt / 36px")
+            return
+        }
+        if Array(CommandLine.arguments.dropFirst()) == ["--check-release-menu"] {
+            // Exercise the actual menu action with an injected local recorder,
+            // never open a browser or contact GitHub during CI.
+            let delegate = DayfolioLauncher()
+            var opened: URL?
+            delegate.releaseOpener = { url in opened = url; return true }
+            let item = delegate.releaseMenuItem()
+            guard opened == nil, item.target === delegate, item.title == "查看正式版本…",
+                  let action = item.action, action == #selector(DayfolioLauncher.openReleases) else { exit(1) }
+            _ = delegate.perform(action)
+            guard opened?.absoluteString == "https://github.com/zhiwehu/dayfolio/releases" else { exit(1) }
+            print("PASS: release menu opens only the official GitHub Releases page on click")
             return
         }
         let app = NSApplication.shared
@@ -64,6 +96,7 @@ final class DayfolioLauncher: NSObject, NSApplicationDelegate {
         openMenu.target = self
         openMenu.isEnabled = false
         menu.addItem(openMenu)
+        menu.addItem(releaseMenuItem())
         menu.addItem(.separator())
         let quit = NSMenuItem(title: "退出 Dayfolio", action: #selector(quitJournal), keyEquivalent: "q")
         quit.target = self
@@ -78,6 +111,7 @@ final class DayfolioLauncher: NSObject, NSApplicationDelegate {
         let appOpen = NSMenuItem(title: "打开手账", action: #selector(openJournal), keyEquivalent: "o")
         appOpen.target = self
         appMenu.addItem(appOpen)
+        appMenu.addItem(releaseMenuItem())
         appMenu.addItem(.separator())
         let appQuit = NSMenuItem(title: "退出 Dayfolio", action: #selector(quitJournal), keyEquivalent: "q")
         appQuit.target = self

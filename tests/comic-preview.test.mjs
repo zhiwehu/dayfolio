@@ -152,28 +152,36 @@ test("comic preview displays promptly, upgrades when needed, and preserves origi
   const p = await pageFor(390, 3);
   const seen = [];
   p.on("request", (r) => seen.push(r.url()));
-  let release;
+  let release,
+    originalContinued = false,
+    frame;
   const gate = new Promise((resolve) => (release = resolve));
   await p.route(target(ids[1]), async (route) => {
     await gate;
+    originalContinued = true;
     await route.continue().catch(() => {});
   });
   const originalRequested = p.waitForRequest((r) => r.url() === target(ids[1]));
-  // The deliberately gated original may hold the load event open until release().
-  await p.goto(origin + "/journal/" + days[1], {
-    waitUntil: "domcontentloaded",
-  });
-  // A delayed 1440x1800 original must not block the exact 480px preview.
-  const preview = p.locator(".comic-art img.loaded");
-  await preview.waitFor();
-  assert.equal(
-    await preview.evaluate((x) => x.currentSrc),
-    target(ids[1]) + "?thumb",
-  );
-  await originalRequested;
-  assert(seen.includes(target(ids[1])));
-  const frame = await p.locator(".comic-art").boundingBox();
-  release();
+  try {
+    // The deliberately blocked original may start during hydration, before the
+    // window load event. Waiting for load would wait for our own unreleased gate.
+    await p.goto(origin + "/journal/" + days[1], {
+      waitUntil: "domcontentloaded",
+    });
+    // A delayed 1440x1800 original must not block the exact 480px preview.
+    const preview = p.locator(".comic-art img.loaded");
+    await preview.waitFor();
+    assert.equal(
+      await preview.evaluate((x) => x.currentSrc),
+      target(ids[1]) + "?thumb",
+    );
+    await originalRequested;
+    assert(seen.includes(target(ids[1])));
+    assert.equal(originalContinued, false);
+    frame = await p.locator(".comic-art").boundingBox();
+  } finally {
+    release();
+  }
   await p.waitForFunction(
     (url) =>
       document.querySelector(".comic-art img.loaded")?.currentSrc === url,
@@ -230,15 +238,18 @@ test("comic preview displays promptly, upgrades when needed, and preserves origi
     await route.continue().catch(() => {});
   });
   const oldRequest = p.waitForRequest((r) => r.url() === target(ids[0]));
-  await p.getByLabel("前一天").click();
-  await oldRequest;
-  await p.getByLabel("后一天").click();
-  await p.waitForFunction(
-    (url) =>
-      document.querySelector(".comic-art img.loaded")?.currentSrc === url,
-    target(ids[1]),
-  );
-  releaseOld();
+  try {
+    await p.getByLabel("前一天").click();
+    await oldRequest;
+    await p.getByLabel("后一天").click();
+    await p.waitForFunction(
+      (url) =>
+        document.querySelector(".comic-art img.loaded")?.currentSrc === url,
+      target(ids[1]),
+    );
+  } finally {
+    releaseOld();
+  }
   await wait(300);
   assert.equal(
     await p.locator(".comic-art img.loaded").evaluate((x) => x.currentSrc),

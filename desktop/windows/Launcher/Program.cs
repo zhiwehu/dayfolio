@@ -14,6 +14,17 @@ internal static class Program
             catch (WaitHandleCannotBeOpenedException) { }
             return;
         }
+        if (args.SequenceEqual(new[] { "--check-release-menu" }))
+        {
+            // Native package smoke invokes the actual click handler with a
+            // local recorder; do not open any browser or start local services.
+            string? selected = null;
+            using var item = Launcher.ReleaseMenuItem(url => selected = url);
+            if (selected != null || item.Text != "查看正式版本… / View releases" || !item.Enabled) { Environment.ExitCode = 1; return; }
+            item.PerformClick();
+            if (selected != "https://github.com/zhiwehu/dayfolio/releases") Environment.ExitCode = 1;
+            return;
+        }
         if (args.Length > 0 && !args.SequenceEqual(new[] { "--no-browser" })) return;
         using var single = new Mutex(true, DesktopPaths.Instance, out var first);
         if (!first)
@@ -61,7 +72,9 @@ internal sealed class Launcher : Form
         open.Click += (_, _) => OpenJournal(); quit.Click += (_, _) => Close();
         tray = new NotifyIcon { Icon = Icon, Visible = true, Text = "Dayfolio" };
         var menu = new ContextMenuStrip();
-        menu.Items.Add(trayOpen); menu.Items.Add("退出 Dayfolio / Quit", null, (_, _) => Close());
+        menu.Items.Add(trayOpen);
+        menu.Items.Add(ReleaseMenuItem(OpenReleases));
+        menu.Items.Add("退出 Dayfolio / Quit", null, (_, _) => Close());
         tray.ContextMenuStrip = menu;
         trayOpen.Click += (_, _) => OpenJournal();
         tray.DoubleClick += (_, _) => { Show(); Activate(); OpenJournal(); };
@@ -132,6 +145,18 @@ internal sealed class Launcher : Form
             if (autoOpen) OpenJournal();
         }
         catch { Fail(); }
+    }
+    internal static ToolStripMenuItem ReleaseMenuItem(Action<string> open)
+    {
+        const string releasesUrl = "https://github.com/zhiwehu/dayfolio/releases";
+        var item = new ToolStripMenuItem("查看正式版本… / View releases");
+        item.Click += (_, _) => open(releasesUrl);
+        return item;
+    }
+    private void OpenReleases(string url)
+    {
+        try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); }
+        catch { MessageBox.Show("无法打开浏览器 / Could not open your browser. Visit Dayfolio GitHub Releases.", "Dayfolio"); }
     }
     private void OpenJournal()
     {

@@ -8,7 +8,10 @@ in the browser. To reopen, use the taskbar or notification-area window; choose
 terminal, cloud services, or administrator privileges with the packaged edition.
 A public Windows download is **not available yet**. Do not bypass SmartScreen,
 disable security protections, or use an unsigned CI artifact as a normal
-portable release.
+portable release. Newer source builds include the notification-area menu item
+**View releases**, which opens only the official GitHub Releases page on click.
+The native smoke checks its target without opening a browser or creating a
+journal. There is no automatic update, download or installation.
 
 Windows 11 x64 is the first intended desktop platform. A maintained Windows 10
 x64 installation may be compatible; actual Windows 10/11 workstation tests and
@@ -22,8 +25,10 @@ x64 (a build/smoke environment, not proof of desktop edition support).
   `%LOCALAPPDATA%\Dayfolio Desktop`, outside the application folder. The launcher
   restricts the root ACL to the current user and SYSTEM. Quit before replacing
   the extracted application folder; the journal stays in its separate directory.
-  Editing/removing that data directory is not a normal uninstall. Export a full
-  ZIP before migrating. The same backup/restore format as macOS, Docker and
+  Editing/removing that data directory is not a normal uninstall. Before an
+  upgrade, export a full ZIP, quit the old app, replace only the complete
+  extracted application folder with the next signed stable portable package,
+  reopen and check existing records. Do not remove the separate data directory. The same backup/restore format as macOS, Docker and
   hosted Dayfolio is used, with no automatic synchronization or automatic backup.
 - A browser opens the service on **127.0.0.1 only**, using its previous port when
   available. If it must change, use the current connection instructions and
